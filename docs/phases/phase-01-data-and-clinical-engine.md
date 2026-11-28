@@ -1,58 +1,47 @@
 # Phase 1 — Data and Clinical Engine
 
-**Day:** Saturday 21 Nov 2026
+**Original sprint day:** Saturday 21 November 2026
 
-**Goal:** The deterministic clinical core can resolve a Pakistani brand to a salt and return a verified interaction without any vision model or UI.
+**Implementation review:** 28 November 2026
 
-## Deliverables
+**Goal:** Resolve Pakistani medicine brands into generic salts and run deterministic safety and interaction checks independently of the photo reader and frontend.
 
-- [ ] `backend/data/pk_formulary.json` — 200 common Pakistani brands.
-- [ ] `backend/data/pk_interactions_fallback.json` — 60 verified critical pairs with verbatim FDA excerpts.
-- [ ] `backend/services/formulary_resolver.py` — RapidFuzz plus phonetic normalization.
-- [ ] `backend/services/openfda_client.py` — live label fetch, local fallback, pair checker.
-- [ ] `README.md` skeleton that lists every API and library as they are added.
-- [ ] Free `openFDA` API key in backend env (240 requests/minute).
+Paths below are relative to the repository root. This document describes the current code, not a new clinical validation or live-provider test.
 
-## Formulary row
+## Implemented foundation
 
-Each entry matches this shape:
+| Component | Current implementation |
+| --- | --- |
+| Formulary | `nuskha-saathi/backend/data/pk_formulary.json`: **332 entries**, above the original 200-brand target. |
+| Offline interactions | `nuskha-saathi/backend/data/pk_interactions_fallback.json`: **73 pairs**, above the original 60-pair target. Rows carry generic salts, severity, source wording, FDA excerpt, and Urdu warning. |
+| Resolver | `services/formulary_resolver.py`: exact aliases, removal of dose/form tokens, phonetic normalization, and RapidFuzz matching. |
+| Interaction client | `services/openfda_client.py`: generic-salt allowlist, live label lookup, per-process label cache, and local fallback. |
+| Optional catalogue enrichment | `services/medster_client.py`: medicine search/details and price enrichment, separate from safety decisions. |
+| Optional web resolution | `services/web_medicine_resolver.py`: lookup and SQLite caching for medicines missing from the local formulary. The scan service re-applies the deterministic gate to returned entries. |
+| Persistence | `services/local_store.py`: SQLite storage; runtime locations are controlled by `services/runtime_paths.py`. |
 
-```json
-{
-  "brand_name": "Leflox",
-  "aliases": ["leflox", "leflx", "leflo", "levofloxacin", "lefloxacine"],
-  "generic_salts": ["levofloxacin"],
-  "common_strengths_mg": [250, 500, 750],
-  "max_single_dose_mg": 750,
-  "max_daily_dose_mg": 750,
-  "is_antibiotic": true,
-  "who_aware_tier": "WATCH",
-  "drap_shortage_flagged": false,
-  "bioequivalent_pk_brands": ["Cravit", "Tavanic", "Bactoflox"],
-  "urdu_category_note": "Yeh ek taqatwar Watch-group antibiotic hai. Doctor ke bataye huay poore din mukammal karein, beech mein na chorein."
-}
-```
+All service paths in this table are under `nuskha-saathi/backend/`.
 
-Cover the brands named in the pitch and eval set: Augmentin, Risek, Panadol, Glucophage, Concor, Leflox, Flagyl, Brufen, Disprin, Arinac, plus Warfarin. Antibiotics carry `who_aware_tier` of `ACCESS`, `WATCH`, or `RESERVE`. Non-antibiotics use `NONE`.
+## Formulary contract
 
-`openFDA` is never called with a brand string. The resolver returns salts first (`levofloxacin`, `ibuprofen`, `omeprazole`, `metronidazole`, `amoxicillin`, `clavulanate`, `warfarin`).
+Each row contains `brand_name`, `aliases`, `generic_salts`, `common_strengths_mg`, `max_single_dose_mg`, `max_daily_dose_mg`, `is_antibiotic`, `who_aware_tier`, `drap_shortage_flagged`, `bioequivalent_pk_brands`, and `urdu_category_note`. `is_topical` is supported and defaults to false when omitted.
 
-Resolver target: under 5 ms per name. Acceptance probe: `Augmntin` → `amoxicillin + clavulanate`. Score below 82 does not return a salt (Phase 2 turns that into `REFUSED_UNKNOWN_DRUG`).
+Antibiotic AWaRe values are `ACCESS`, `WATCH`, or `RESERVE`; non-antibiotics use `NONE`. Dose ceilings and catalogue metadata are application reference data, not permission to prescribe or change treatment.
 
-## Interaction fallback row
+The resolver returns a `ResolveHit` with an entry and matching score:
 
-```json
-{
-  "salt_a": "ibuprofen",
-  "salt_b": "warfarin",
-  "severity": "HIGH",
-  "source": "openFDA Drug Label (Cached Verified Excerpt)",
-  "fda_verbatim_excerpt": "The effects of warfarin and NSAIDs on GI bleeding are synergistic, such that users of both drugs together have a risk of serious GI bleeding higher than users of either drug alone.",
-  "urdu_warning": "Khabardar! Aap pehle se khoon patla karne ki dawai Warfarin le rahi hain. Brufen (ibuprofen) is ke sath lene se bleeding ka khatra barh sakta hai. Lene se pehle apne doctor se foran rabta karein."
-}
-```
+- Exact aliases return immediately with score 100.
+- Fuzzy candidates require score **at least 82**; short fuzzy keys under five characters are rejected.
+- Competing brands less than four score points apart are rejected as ambiguous.
+- `Augmntin` resolves to Augmentin's amoxicillin/clavulanate salts; `Leflox` exposes levofloxacin, dose ceilings, and `WATCH` metadata.
 
-The 60-pair file must include these five eval pairs:
+A web-resolved entry is not part of the curated local formulary. `MEDICINE_WEB_LIVE=false` disables live web medicine lookup; account for cached entries when preparing a controlled offline demonstration.
+
+## Interaction checks
+
+Only resolved generic salts are sent to openFDA. The client rejects arbitrary brand strings and constructs label searches from allowlisted salts. It reads interaction, boxed-warning, and contraindication text; it can use local evidence when live evidence is unavailable.
+
+The fallback dataset includes these original evaluation pairs:
 
 - ibuprofen + warfarin
 - ciprofloxacin + tizanidine
@@ -60,20 +49,38 @@ The 60-pair file must include these five eval pairs:
 - sildenafil + nitrates
 - clarithromycin + simvastatin
 
-Live client:
+The client supports bounded retries with backoff; the quick lookup path uses a shorter attempt budget. A missing live label or absent cached pair does **not** establish that a combination is safe. Preserve the returned evidence source so cached evidence is distinguishable from a live response.
 
-`GET https://api.fda.gov/drug/label.json?search=openfda.generic_name:"{salt}"&limit=1`
+## Configuration
 
-Read `drug_interactions`, `boxed_warning`, and `contraindications`. On timeout, empty body, or throttle, return the local row. Two exponential-backoff retries, then fallback.
+Use an ignored backend `.env` file or hosting environment variables. Copy an example file, never a real credential, into version control.
 
-## 2-hour cut
+- `OPENFDA_LIVE` enables or disables live interaction lookups.
+- `OPENFDA_API_KEY` is optional; the client can operate without it. An API key is not a Phase 1 completion requirement.
+- `MEDSTER_LIVE` and `MEDICINE_WEB_LIVE` independently control optional third-party lookups.
+- `NUSKHA_DB_PATH` and `NUSKHA_STATIC_DIR` control runtime storage locations. Instance-local storage can disappear after redeploy or restart.
 
-If building all 200 brands stalls, ship the brands in the pitch, the five high-risk pairs, and enough aliases to pass `Augmntin`. Expand to 200 before Day 5 eval, not during the Day 1 stall.
+See [deployment configuration](../DEPLOYMENT.md) and the [security plan](../SECURITY_PLAN.md) for privacy boundaries and hosting setup.
 
-If `openFDA` throttles while you are authoring the cache, write the local file from already-copied verbatim excerpts and keep the live client behind the fallback.
+## Acceptance and verification
 
-## Done when
+Run from the repository root after `make setup`:
 
-- A function call with `Leflox` returns levofloxacin, max doses, and `WATCH`.
-- A function call with `ibuprofen` + `warfarin` returns severity `HIGH` and the verbatim excerpt, with the network disabled.
-- `README.md` names `openFDA`, RapidFuzz, and the two JSON datasets.
+```bash
+make test-backend
+make eval
+```
+
+Focused evidence lives in `backend/tests/test_data_integrity.py` and `backend/tests/test_safety_gate.py` under `nuskha-saathi/`. Check that:
+
+- Every formulary row has required fields, valid AWaRe metadata, positive ceilings, and unique brand identity.
+- `Augmntin` resolves and an unknown/ambiguous spelling returns no unsupported salt.
+- ibuprofen + warfarin returns the cached high-severity excerpt with live lookups disabled.
+- openFDA URL construction uses salts and rejects brand names.
+- Resolver timing remains within the existing test's performance budget. Do not present a timing target as a measured result without running it.
+
+The 30-case harness measures the deterministic engine; it does not measure handwriting accuracy, live-provider uptime, or clinical effectiveness. Dataset counts above were checked directly from the current JSON files; validation commands are repeatable acceptance steps, not a claim of a new test run.
+
+## Scope boundary
+
+Keep the local formulary, refusal rules, and interaction fallback usable without catalogue enrichment. If an optional lookup is unreliable, disable it rather than weakening the deterministic checks. Broader medicine coverage still requires evidence review; adding a brand is not the same as clinically validating it.

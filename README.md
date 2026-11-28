@@ -12,7 +12,7 @@ refused, never guessed.
 ## What it does
 
 - **Reads the parchi.** Each line is matched to a curated Pakistani formulary
-  (327 brands). Low-confidence lines are cropped and sent back for a pharmacist.
+  (332 brands). Low-confidence lines are cropped and sent back for a pharmacist.
 - **Checks interactions** against openFDA drug labels, with 73 cached pairs for
   when the network is down, including medicines from earlier doctors.
 - **Shows the day.** A morning / afternoon / night plan built only from
@@ -27,6 +27,9 @@ refused, never guessed.
 | --- | --- |
 | [`nuskha-saathi/backend`](nuskha-saathi/backend) | FastAPI safety engine, formulary and interaction data, tests |
 | [`nuskha-saathi/frontend`](nuskha-saathi/frontend) | Next.js PWA in English and Urdu |
+| [`docs`](docs/README.md) | Documentation index, specifications, and pitch videos |
+| [`docs/specifications`](docs/specifications) | Original Dawa-Guard master idea specification |
+| [`docs/videos`](docs/videos) | Revised and scored pitch videos, with music credit |
 | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) | Put the backend and frontend online and connect them |
 | [`docs/ADMIN_PANEL.md`](docs/ADMIN_PANEL.md) | Private backend panel: self-tests, wake and keep-awake |
 | [`docs/SECURITY_PLAN.md`](docs/SECURITY_PLAN.md) | Clinical safety boundary and privacy rules |

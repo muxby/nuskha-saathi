@@ -1,104 +1,120 @@
 # Phase 2 — Vision and Safety Gates
 
-**Day:** Sunday 22 Nov 2026
+**Original sprint day:** Sunday 22 November 2026
+
+**Implementation review:** 28 November 2026
 
 **Depends on:** Phase 1 formulary, ceilings, and interaction client.
 
-**Goal:** A photo becomes a deterministic scan response. The model extracts. The gate decides.
+**Goal:** Convert a photo into structured medicine information, apply deterministic refusal checks, and distinguish unreadable handwriting from a failed photo-reading service.
 
-## Deliverables
+Paths below are relative to `nuskha-saathi/backend/` unless stated otherwise. Implementation status does not imply a fresh live-provider or clinical acceptance test.
 
-- [ ] `backend/services/vision_extractor.py` — Gemini JSON extraction and Pillow `bbox_1000` crop.
-- [ ] `backend/schemas/vision.py` — Pydantic contract for extraction.
-- [ ] `backend/schemas/responses.py` — scan, strip, and telemetry contracts.
-- [ ] `backend/services/safety_gate.py` — three locks, no LLM calls inside this module.
-- [ ] `backend/routers/scan.py` — `POST /api/v1/scan-parchi` and `POST /api/v1/verify-strip`.
-- [ ] `backend/services/urdu_formatter.py` — fixed Urdu strings (ASCII brands, Western digits).
-- [ ] `backend/tests/test_safety_gate.py`.
-- [ ] `backend/Dockerfile` from `python:3.11-slim` with `ffmpeg` installed (needed from this day so Phase 4 does not discover it late).
-- [ ] `backend/main.py` — FastAPI app, CORS, static audio and strip mounts.
+## Implemented components
 
-## Vision request rules
+| File | Responsibility |
+| --- | --- |
+| `services/vision_extractor.py` | Configurable Gemini, OpenRouter, and FreeAPI ImgChat extraction with provider fallback and validated structured output. |
+| `schemas/vision.py` | `VisionExtraction` and `ExtractedLine` contracts, numeric normalization, and bounded crop coordinates. |
+| `services/image_ops.py` | Image validation and Pillow cropping/thumbnail helpers. |
+| `services/safety_gate.py` | Deterministic confidence, medicine-resolution, quantity, and dose-ceiling checks; filtering of clear non-medication lines. |
+| `services/scan_service.py` | Extraction → resolution → safety → interactions → response and telemetry. |
+| `schemas/responses.py` | Scan, strip, medication, interaction, and telemetry response contracts. |
+| `routers/scan.py` | Scan and strip upload routes, saved audio access, and related vision endpoints. |
+| `routers/cabinet.py` | Scan finalization: Urdu audio, QR payload, and persistence. |
+| `services/urdu_formatter.py` | Fixed engine guidance and refusal wording. |
+| `main.py`, `Dockerfile` | FastAPI setup, configurable CORS, routes/static files, Docker runtime with ffmpeg. |
 
-- Model: Gemini 2.5 / 3.1 Flash Vision.
-- `response_mime_type = "application/json"`.
-- `temperature = 0.0`.
-- Strict `response_schema`.
-- One retry on malformed output. Second failure → `REFUSED_BLURRY` for the image. Do not parse prose.
+## Photo reader configuration and contract
 
-Extraction object:
+With `VISION_PRIMARY=auto`, configured readers are tried in order: **Gemini → OpenRouter → FreeAPI ImgChat**. `VISION_PRIMARY` can prefer an available reader. Gemini's default is `gemini-2.5-flash`; OpenRouter models and fallback models are environment-configurable. Do not document one optional reader as the only supported model.
+
+Gemini extraction requests use temperature 0, a JSON response MIME type, and a response schema. Provider output is normalized and validated into `VisionExtraction`; invalid output is not a clinical safety decision. Retries and model/provider fallbacks are bounded by the extractor implementation. If all readers fail, the response remains closed to dosing and reports the reader outcome.
+
+Each extracted line supports:
 
 ```json
 {
-  "extracted_lines": [
-    {
-      "raw_text": "Tab Leflox 500mg 1xOD x 5 days PC",
-      "brand_or_salt_guess": "Leflox",
-      "strength_mg": 500,
-      "dosage_form": "tablet",
-      "morning_qty": 1,
-      "afternoon_qty": 0,
-      "night_qty": 0,
-      "meal_timing": "after_food",
-      "duration_days": 5,
-      "ocr_confidence": 0.94,
-      "bbox_1000": [210, 120, 295, 840]
-    }
-  ],
-  "image_quality_warning": false
+  "raw_text": "Tab Leflox 500mg 1xOD x 5 days PC",
+  "brand_or_salt_guess": "Leflox",
+  "strength_mg": 500,
+  "dosage_form": "tablet",
+  "morning_qty": 1,
+  "afternoon_qty": 0,
+  "night_qty": 0,
+  "meal_timing": "after_food",
+  "duration_days": 5,
+  "ocr_confidence": 0.94,
+  "bbox_1000": [210, 120, 295, 840]
 }
 ```
 
-`bbox_1000` is `[ymin, xmin, ymax, xmax]` on a 0–1000 grid. Pillow crops that region for every refusal.
+The parent object contains `extracted_lines` and `image_quality_warning`. Unknown strength, quantities, duration, and bounding box can be null. `bbox_1000` is `[ymin, xmin, ymax, xmax]` on a 0–1000 grid; coordinates are clamped by the schema. Refusal crops are returned when a usable crop can be produced.
 
-## Safety locks
+Photos may be sent to multiple configured providers during fallback. Disable optional third-party readers for data that must not leave the approved provider boundary; see [deployment configuration](../DEPLOYMENT.md).
 
-| Condition | Status |
-| :--- | :--- |
-| `ocr_confidence < 0.85` | `REFUSED_BLURRY` |
-| RapidFuzz score `< 82` | `REFUSED_UNKNOWN_DRUG` |
-| `strength_mg > max_single_dose_mg` or daily total `> max_daily_dose_mg` | `REFUSED_DOSAGE_ANOMALY` |
+## Deterministic locks and current exceptions
 
-Refused lines return the crop and Urdu refusal text. They do not return a dosing schedule or dosing audio.
+| Condition | Result |
+| --- | --- |
+| Confidence below **0.85**, above 1, or non-finite | `REFUSED_BLURRY` |
+| No resolved entry, or non-finite/matching score below **82** | `REFUSED_UNKNOWN_DRUG` |
+| Invalid quantity, invalid strength, single-dose ceiling breach, or known daily total above its ceiling | `REFUSED_DOSAGE_ANOMALY` |
 
-## Scan response (shape the frontend will bind to)
+The resolver also rejects ambiguous close matches. Optional web resolution can supply an entry for an unknown medicine, after which the deterministic gate runs again. That lookup is separate from the curated formulary and should be disclosed when enabled.
 
-Top-level fields: `scan_id`, `patient_id`, `overall_status`, `medications`, `interactions`, `audio_urdu_url`, `audio_qr_payload`, `whatsapp_scheduled`, `telemetry`.
+The current gate has explicit handling for topical entries and missing strengths: a listed single common strength can be used when the line is not marked with `?`; otherwise missing strength is refused. Unknown daily quantities are not evidence that the daily dose was verified. Keep these cases visible in review rather than describing the implementation as refusing every missing field.
 
-Verified medication fields: `line_id`, `status=VERIFIED`, `brand_matched`, `fuzzy_score`, `generic_salts`, `strength_mg`, `schedule` (`morning`, `afternoon`, `night`, `meal_timing`, `duration_days`), `who_aware_tier`, `requires_day3_checkin`, `drap_shortage_alert`, `strip_verified`, `strip_thumbnail_url`.
+Refused medication responses contain refusal text and available crop data, with no verified dosing schedule. Audio may explain a refusal; it must not invent a dose for the refused line. Non-medication headers, vitals, and advice are filtered before medication evaluation.
 
-Interaction fields: `severity`, `drug_a`, `drug_b`, `source`, `fda_verbatim_excerpt`, `urdu_warning`.
+## Scan API and outcomes
 
-Telemetry fields: `vision_ms`, `resolver_ms`, `openfda_ms`, `tts_ms`, `total_ms`, `estimated_cost_usd`, `estimated_cost_pkr`. Record each stage with `time.perf_counter()`. TTS milliseconds may be 0 until Phase 3.
+`POST /api/v1/scan-parchi` accepts an uploaded image and patient/cabinet context. Upload reading is bounded at **8 MB**, with MIME and image checks. The scan returns:
 
-`overall_status = ACTION_REQUIRED` when any line is refused or any interaction is `HIGH`.
+- Identity/context: `scan_id`, `patient_id`.
+- Results: `overall_status`, `medications`, `interactions`, `vision_status`.
+- Guidance: `urdu_script`, `audio_urdu_url`, `audio_qr_payload`, `whatsapp_scheduled`.
+- Telemetry: `vision_ms`, `resolver_ms`, `openfda_ms`, `tts_ms`, `total_ms`, `estimated_cost_usd`, `estimated_cost_pkr`.
 
-## Strip response
+`overall_status` is `REFUSED` when all medicine lines are refused and there are no interactions, `ACTION_REQUIRED` for mixed refusals or returned interactions, and `VERIFIED` otherwise. `VERIFIED` describes the engine's checks, not a medical guarantee. Cost fields are estimates, not a provider billing record.
 
-`verification_status` is one of `EXACT_MATCH`, `GENERIC_EQUIVALENT_MATCH`, `STRENGTH_MISMATCH`, `WRONG_MEDICINE`, `UNREADABLE_STRIP`.
+Reader status is separate:
 
-Body includes `scan_id`, `matched_line_id`, `expected`, `detected_on_strip`, `strip_thumbnail_url`, `urdu_verdict`, `audio_urdu_url`.
+| `vision_status` | Meaning for the frontend |
+| --- | --- |
+| `OK` | The photo was analysed. Individual medicine checks may still refuse a line. |
+| `INVALID_IMAGE` | Uploaded bytes are not a valid image. |
+| `UNREADABLE` | The reader returned nothing usable. |
+| `NOT_CONFIGURED` | No reader was available to analyse the photo. |
+| `SERVICE_UNAVAILABLE` | Provider/service failure prevented a usable read. |
 
-Wrong-strength Urdu (fixed): *"RUK JAIYE! Doctor ne Leflox 500 mg likhi thi, lekin aap ke haath mein 250 mg strip hai. Pharmacist ko wapas dikhayein."* Substitute the actual brand and strengths from the verified line and the strip read.
+The last two are service problems, not evidence that the patient's handwriting is blurry. The frontend's `VisionNotice` reflects this distinction.
 
-A line that is not `VERIFIED` cannot become a match.
+## Strip verification
 
-## Pytest cases that must pass today
+`POST /api/v1/verify-strip` compares a strip photo with supplied prescription medicine context. It returns `scan_id`, `matched_line_id`, `expected`, `detected_on_strip`, `verification_status`, thumbnail URL, Urdu verdict, and optional audio URL.
 
-- Confidence `0.84` refuses. `0.85` passes the blur lock.
-- Levofloxacin `5000 mg` returns `REFUSED_DOSAGE_ANOMALY`.
-- `Augmntin` resolves to `amoxicillin + clavulanate`.
-- Cabinet or same-parchi pair ibuprofen + warfarin returns the FDA excerpt from the live client or the fallback file.
-- Strip 250 mg vs parchi 500 mg returns `STRENGTH_MISMATCH`.
+The five statuses remain `EXACT_MATCH`, `GENERIC_EQUIVALENT_MATCH`, `STRENGTH_MISMATCH`, `WRONG_MEDICINE`, and `UNREADABLE_STRIP`. A 250 mg strip against a 500 mg prescription must remain a strength mismatch. The frontend enables checking for verified medication lines; the API compares the supplied context and should not be described as independently authorizing a prescription or a substitution.
 
-## 2-hour cut
+## Acceptance and verification
 
-If Gemini schema work stalls past two hours, freeze the Pydantic models to the JSON above and stop adding fields. Bad formatting retries once, then refuses. Do not add a free-text recovery parser.
+Run from the repository root after setup:
 
-Strip verification can return `UNREADABLE_STRIP` for every strip until the extractor is stable, as long as the mismatch unit test is fed structured inputs and passes.
+```bash
+make test-backend
+make eval
+```
 
-## Done when
+Relevant tests include `test_safety_gate.py`, `test_scan_e2e.py`, `test_edge_cases_and_routes.py`, `test_vision_status.py`, and `test_security.py` under `nuskha-saathi/backend/tests/`.
 
-- `pytest backend/tests/test_safety_gate.py` is green.
-- A sample image with one clear line and one scribble returns one `VERIFIED` line and one `REFUSED_BLURRY` line with a crop.
-- No code path queries `openFDA` with a brand name.
+Repeatable acceptance checks:
+
+- Confidence 0.84 refuses and 0.85 clears the confidence boundary, subject to the other checks.
+- `Leflox 5000 mg` refuses; `Augmntin` resolves; unknown names remain refused without a usable resolution.
+- Cached interaction evidence remains available with live lookups off.
+- Strip mismatch/exact/generic-equivalent cases keep their distinct outcomes.
+- Oversized/unsupported uploads are rejected; corrupt image bytes produce an honest image outcome.
+- Missing keys, rejected providers, timeouts, malformed output, and successful reads produce the corresponding reader states.
+- Refused lines do not acquire a dosing schedule or become a verified medicine through UI presentation.
+
+Mocked extraction tests and the deterministic benchmark do not establish real handwriting accuracy or current provider availability. Record a live scan separately when an approved sample and configured provider are available. Keep all work local until a release is explicitly requested.

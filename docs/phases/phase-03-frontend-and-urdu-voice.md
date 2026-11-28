@@ -1,63 +1,104 @@
 # Phase 3 — Frontend PWA and Urdu Voice
 
-**Day:** Monday 23 Nov 2026
+**Original sprint day:** Monday 23 November 2026
 
-**Depends on:** Phase 2 scan and strip contracts.
+**Implementation review:** 28 November 2026
 
-**Goal:** A phone on mobile data can scan, hear Urdu, and see the dose card. The app is deployed the same day.
+**Depends on:** Phase 2 scan, reader-status, strip, and telemetry contracts.
 
-## Deliverables
+**Goal:** Give patients a bilingual phone experience for reading a prescription, reviewing warnings and dose cards, checking medicine identity, and hearing Urdu guidance without hiding uncertain or unavailable results.
 
-- [ ] Next.js 15+ App Router PWA, React 19, Tailwind.
-- [ ] `frontend/public/manifest.json` so the app is installable.
-- [ ] `src/app/layout.tsx` — `dir="rtl"`, `Noto Nastaliq Urdu` + `Inter`, `leading-loose`.
-- [ ] `src/app/page.tsx` — one primary action, "Parchi Scan Karein", plus cabinet summary placeholder.
-- [ ] `src/app/audio/[scanId]/page.tsx` — page opened from the dose-card QR.
-- [ ] `ParchiCamera.tsx` — one-tap camera and file upload, targets ≥ 48 px.
-- [ ] `SafetyAlertBanner.tsx` — red FDA banner, amber refusal crop, WHO AWaRe badge.
-- [ ] `VisualDoseCard.tsx` — Subah (rising sun), Dopehar (full sun), Raat (crescent moon), Khane se Pehle / Baad (empty vs full plate). Printable. Audio QR via `qrcode.react`.
-- [ ] `StripVerifierModal.tsx` — "Dawai Check Karein".
-- [ ] `DevProofDrawer.tsx` — hidden behind a corner chip. Shows stage milliseconds, PKR and USD cost, fuzzy score, raw FDA JSON.
-- [ ] `backend/services/tts_stt_service.py` — Uplift Orator, Azure fallback, ffmpeg hook.
-- [ ] Live deploy on Vercel. Backend reachable from that origin.
+Paths below are relative to `nuskha-saathi/` unless stated otherwise. Features listed as implemented are present in code; device, native-listener, and live-host acceptance still require their own checks.
 
-## Voice pipeline
+## Current frontend
 
-Primary: `POST https://api.upliftai.org/v1/synthesis/text-to-speech`
+The project uses **Next.js 16**, **React 19**, App Router, Tailwind/global styles, and Lucide icons. `frontend/public/manifest.json`, `sw.js`, and application icons supply the PWA assets. English and Urdu are switchable: English is LTR and Urdu RTL through the language provider, rather than forcing every page to RTL. Urdu uses Noto Naskh Arabic with Nastaliq support; English typography includes Inter, Plus Jakarta Sans, and Newsreader.
 
-- Header `Authorization: Bearer <server env>`.
-- `outputFormat: MP3_22050_128`.
-- Max 2,500 characters.
-- Voice id configured in env.
+| Component or route | Implemented role |
+| --- | --- |
+| `frontend/src/app/page.tsx`, `components/HomeExperience.tsx`, `components/AppShell.tsx` | Hero, primary scan journey, navigation, language/theme controls, and workflow introduction. |
+| `components/ParchiCamera.tsx` | Camera capture/retake/review, gallery upload, permission feedback, and supported-device torch controls. |
+| `components/ProcessingExperience.tsx`, `components/PrescriptionResults.tsx`, `components/ScanSummary.tsx` | Processing, source/results review, and medicine guidance. |
+| `components/VisionNotice.tsx`, `components/SafetyAlertBanner.tsx` | Distinct reader-service problems, refusal states, and sourced interaction warnings. |
+| `components/DayPlan.tsx`, `components/VisualDoseCard.tsx` | Morning/afternoon/night plan, meal timing, printable medicine cards, and QR replay. |
+| `components/VerificationExperience.tsx`, `components/StripVerifierModal.tsx` | Medicine-strip comparison and its five outcomes. |
+| `components/SpeakerButton.tsx`, `components/AudioPlayer.tsx` | Replayable guidance with one active audio source and visible playback/error state. |
+| `components/DevProofDrawer.tsx` | Opt-in stage timings, estimated costs, matching scores, and returned interaction evidence. |
+| `components/MedicineLibrary.tsx`, `components/ActiveCabinetView.tsx` | Medicine browsing and ongoing-medicine context; Phase 4's original plan remains unchanged. |
+| `frontend/src/app/audio/[scanId]/page.tsx` | Saved scan audio/QR replay; deterministic demo scans support cold-instance recovery. |
+| `frontend/src/app/admin/page.tsx` | Frontend access to private operational diagnostics. |
 
-Fallback order: Azure `ur-PK-UzmaNeural` → Google `ur-PK-Standard-A` → browser TTS.
+All `components/` paths in this table are under `frontend/src/`. The latest hero includes a short introductory Urdu voice guide; this is separate from patient-specific prescription audio.
 
-Text handed to TTS is the string from `urdu_formatter.py` only. Brands in ASCII. Numbers as Western digits (`500 mg`, `3 din`).
+## Current Urdu voice pipeline
 
-STT client can be stubbed today and finished in Phase 4:
+The original Uplift-first TTS plan has been replaced in the active implementation:
 
-`POST https://api.upliftai.org/v1/transcribe/speech-to-text` with `model=scribe`, `language=ur`, max 25 MB. Fallback: Gemini audio transcription.
+1. `backend/services/urdu_formatter.py` creates engine guidance. `urdu_speech.py` and `urdu_names.py` convert supported phrases and medicine names into Urdu script.
+2. `backend/services/tts_stt_service.py` uses **FreeAPI.pro neural Urdu TTS** by default, then **Azure Speech** when configured.
+3. The browser can fall back to an available device Urdu voice when server synthesis is unavailable. It must show an honest unavailable state if no suitable voice exists, rather than silently using English for Urdu guidance.
 
-## UI rules
+`URDU_TTS_VOICE=uzma` is the default. The supported choices are Uzma and Asad (`ur-PK`), and Gul and Salman (`ur-IN`); the private panel can select a voice. Azure uses the selected matching neural voice. FreeAPI requires no API key; Azure uses backend-only `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`.
 
-- Speaker icon on every primary card.
-- One primary action per screen. No dense forms.
-- Red = stop. Amber = ask a pharmacist. Green = verified match or safe schedule.
-- Camera, network, and blur errors have Urdu copy and Urdu audio.
-- Dose card may embed a strip thumbnail only after strip status is `EXACT_MATCH` or `GENERIC_EQUIVALENT_MATCH`.
+The current service handles up to **6,000 characters**, splits scripts into short sentence-aligned chunks (target 280 characters), synthesizes chunks concurrently, and keeps a bounded per-process audio cache. The implementation has per-chunk and total timeouts; it does not guarantee third-party uptime.
 
-## Pashto / Sindhi gate (today, time-boxed)
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/speech` | Speak one line; returns MP3 or an unavailable response so the UI can use the device voice. |
+| `POST /api/v1/tts/urdu` | Full prescription Urdu synthesis. |
+| `GET /api/v1/audio/{scan_id}` | Retrieve saved script/audio metadata for replay. |
+| `POST /api/v1/stt/urdu` | Voice transcription, capped at 25 MB; tries Uplift Scribe → FreeAPI Transcribe → Gemini → OpenRouter. |
 
-Run 10 clinical phrases through Meta `MMS-TTS` (`pus` and `snd`). Enable a regional voice in the UI only if the listen-test is natural and fast. Otherwise leave the product Urdu-only and write one honest sentence in the README: regional audio is queued pending native clinical validation.
+Uplift is an optional STT provider in this pipeline, not the current primary TTS provider. Do not enable a regional voice solely because a model exists: Pashto and Sindhi remain outside the implemented voice choices and need native clinical/listening validation.
 
-This test loses to the Urdu path. If it passes two hours, stop and stay on Urdu.
+Third-party TTS receives the spoken guidance. Review the provider/privacy notes in [deployment guidance](../DEPLOYMENT.md) before real patient use. The keyless provider has no uptime guarantee; its documented use limitations also remain relevant.
 
-## 2-hour cut
+## Presentation and safety acceptance
 
-Ship camera, amber card, red interaction banner, speaker, and a simple Sun/Moon grid. Defer print layout polish, QR styling, and the Dev Proof drawer visual design if the live Urdu voice is not deployed yet. Deploy a working URL before midnight even if the drawer is plain text.
+- Keep a clear primary scan action, touch-friendly controls, readable Urdu spacing, keyboard focus, and responsive layouts.
+- Preserve the distinction between unreadable medicine text and a reader service that never analysed the photo.
+- Red means stop/review, amber means clarification is needed, and a verified/green presentation is limited to the engine result. It must not imply blanket clinical safety.
+- Refused medicine lines must not receive an invented dose or a verified-looking schedule. Preserve explicit zero, unknown, and confirmed information in the review UI.
+- Show interaction wording and provenance; the model does not decide to suppress a warning.
+- Strip thumbnails may be attached as verified evidence only after `EXACT_MATCH` or `GENERIC_EQUIVALENT_MATCH`. Generic equivalence still requires the product's substitution caution.
+- Audio buttons need visible loading, pause, and unavailable feedback. Keep voice playback synchronized so two guidance clips do not talk over each other.
+- QR replay depends on saved audio/metadata and reachable URLs. Instance-local storage can disappear after restart; demo recovery is not a guarantee that every real scan survives a cold deploy.
+- Offline fixtures and saved records are distinct from a fresh live scan. Do not present an offline demonstration as a live provider read.
 
-## Done when
+## Local setup and deployment boundary
 
-- A teammate on a phone opens the Vercel URL, uploads a *parchi* photo, hears Pakistani-accent Urdu, and sees amber and red states from the Phase 2 API.
-- Dev Proof chip shows `vision_ms`, `resolver_ms`, `openfda_ms`, `tts_ms`, and estimated PKR.
-- Audio QR opens `/audio/{scanId}` and replays the same clip.
+From the repository root:
+
+```bash
+make setup
+# Copy the backend example to an ignored .env and configure permitted providers.
+cp nuskha-saathi/.env.example nuskha-saathi/.env
+cp nuskha-saathi/frontend/.env.example nuskha-saathi/frontend/.env.local
+```
+
+Then run `make api` and `make web` in separate terminals. The frontend is `http://localhost:3000`, the API is `http://localhost:8000`, and offline demo mode is `http://localhost:3000/?demo=offline`.
+
+For a hosted frontend, `NEXT_PUBLIC_API_BASE_URL` must point to the intended backend at frontend build time. Backend `FRONTEND_BASE_URL` controls replay links, and `ALLOWED_ORIGINS` controls permitted browser origins. Never put a provider key or admin password in `NEXT_PUBLIC_*` variables. Camera capture requires localhost or HTTPS.
+
+Render's backend blueprint and Vercel frontend instructions are in [DEPLOYMENT.md](../DEPLOYMENT.md). These phase notes do not assert that the latest local revision is deployed. Keep changes local; push or deploy only when explicitly requested.
+
+## Verification
+
+Run from the repository root:
+
+```bash
+make test-frontend
+make test-backend
+```
+
+For build and browser acceptance:
+
+```bash
+cd nuskha-saathi/frontend
+npm run build
+npm run start
+```
+
+With the API on port 8000 and production frontend on port 3000, run `make test-ui` and `make test-e2e` from another terminal at the repository root. The UI suite uses mocked API states; the end-to-end suite targets the real backend. Backend `tests/test_urdu_voice.py` and frontend unit tests cover voice/phrase/dose behavior without claiming a live-provider or native-listener result.
+
+Before a release, separately verify on a phone: camera permissions and retake, Urdu/English layouts, refusal and interaction warnings, audible Urdu pronunciation, voice fallback, print layout, and QR replay. Keep reproducible reports in `docs/ui-redesign/` at the repository root. Existing reports are historical evidence, not results from this documentation update.
