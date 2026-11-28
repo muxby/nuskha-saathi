@@ -18,13 +18,9 @@ Vision reads the photograph. The deterministic safety engine resolves medicines 
 
 These are actual screenshots of the production build. Homepages contain no fabricated patient records.
 
-| English desktop | Urdu desktop |
-| --- | --- |
-| ![English desktop homepage](../docs/ui-redesign/screenshots/home-en-desktop.png) | ![Urdu desktop homepage](../docs/ui-redesign/screenshots/home-ur-desktop.png) |
-
-| English mobile | Urdu mobile |
-| --- | --- |
-| ![English mobile homepage](../docs/ui-redesign/screenshots/home-en-mobile.png) | ![Urdu mobile homepage](../docs/ui-redesign/screenshots/home-ur-mobile.png) |
+| Desktop | Mobile (EN) | Mobile (UR) |
+| --- | --- | --- |
+| ![Desktop homepage](../docs/ui-redesign/desktop.png) | ![English mobile homepage](../docs/ui-redesign/phone-en.png) | ![Urdu mobile homepage](../docs/ui-redesign/phone-ur.png) |
 
 ## Backend and API contracts
 
@@ -148,29 +144,12 @@ The UI suite uses installed Google Chrome by default. Set `UI_TEST_BROWSER=chrom
 
 ## Deployment
 
-### Render backend
-
-The Render API is available at [nuskha-saathi-api.onrender.com](https://nuskha-saathi-api.onrender.com). Use [`/docs`](https://nuskha-saathi-api.onrender.com/docs) to explore the API and [`/health`](https://nuskha-saathi-api.onrender.com/health) to check readiness and capability flags. The root `/` has no homepage.
-
-- Repository branch: `main`; root directory: `nuskha-saathi/backend`.
-- Runtime: Docker; Dockerfile: `Dockerfile`; port: `8000`; health check: `/health`.
-- Configure `GEMINI_API_KEY` as a Render environment variable, with `GEMINI_MODEL=gemini-2.5-flash`. Set `FRONTEND_BASE_URL` to the intended frontend origin for audio replay links. Keep API keys out of Git and frontend variables.
-- Auto-deploy watches changes within the backend root directory. For a manual release, choose **Manual Deploy → Deploy latest commit**, then verify the deployed commit and `/health`. `vision_configured: true` confirms a key is present; a successful live scan is needed to verify Gemini access.
-- Free instances sleep after inactivity. Warm `/health` before a demo. SQLite records, generated audio, and strip thumbnails on the instance disk can be lost on redeploy or restart; durable storage requires separate configuration.
-
-### Private Render diagnostics
-
-Open [the backend panel](https://nuskha-saathi-api.onrender.com/admin). In Render → backend → Environment, add `ADMIN_MONITOR_PASSWORD` with a unique password of at least 12 characters, then save and deploy. Never commit this password or place it in a frontend variable. Until it is configured, login is disabled and diagnostics remain private.
-
-The panel refreshes every 10 seconds while visible and shows application health, Render's `RENDER_GIT_COMMIT`, process uptime, configuration flags, active stages, and the latest 100 API requests. Expand a request for stage timings and sanitized error categories (for example `HTTP_403`). The `X-Request-ID` response header correlates requests with sanitized failure entries in Render logs. Gemini, interaction checks, Urdu audio, and persistence are traced when executed; skipped/unavailable stages and clinical outcomes are separate from technical failures. Configuration flags alone do not prove a provider works.
-
-Sessions expire after 8 hours, restart, or a password change. Five failed logins block that client for five minutes. Diagnostics and login limits are bounded and local to one process, reset on restart, and do not aggregate across instances. They retain no patient bodies, images, query strings, raw error messages, or API keys. Existing application storage and Render's own access logs are separate. Pause or close the panel to stop polling; polling can keep a free Render service awake. The browser marks data stale if it cannot reach the backend, but this is not an independent uptime or Render infrastructure monitor. Use the Render logs link for platform deployment/runtime logs.
-
 ### Vercel deployments
 
 - **Frontend project on Vercel (`nuskha-saathi`):** Root directory `nuskha-saathi/frontend` with production env `NEXT_PUBLIC_API_BASE_URL=https://nuskha-saathi-api.vercel.app`.
-- **Backend project on Vercel (`nuskha-saathi-api`):** Root directory `nuskha-saathi/backend` using Vercel native FastAPI support (`main.py` + `requirements.txt`) and `GEMINI_API_KEY` secret configured server-side. Alternatively, `backend/Dockerfile` runs on port `8000` with persistent volumes for `/app/static` and SQLite/Supabase Postgres (`backend/sql/supabase_schema.sql`).
-- Both production URLs were verified live (`200 OK`): all 5 unmocked interactive E2E flows, live Gemini Vision `POST /api/v1/scan-parchi`, QR cold recovery (`/audio/scan_de0000000000000000000001`), and all 19 Playwright WCAG 2.2 AA & UI checks passed against `https://nuskha-saathi-rose.vercel.app`.
+- **Backend project on Vercel (`nuskha-saathi-api`):** Root directory `nuskha-saathi/backend` using Vercel native FastAPI support (`main.py` + `requirements.txt`) with `GEMINI_API_KEY` and optional `OPENROUTER_API_KEY` / `ADMIN_MONITOR_PASSWORD` configured server-side.
+- Inspect backend readiness at [`/health`](https://nuskha-saathi-api.vercel.app/health), API docs at [`/docs`](https://nuskha-saathi-api.vercel.app/docs), and private diagnostics at [`/admin`](https://nuskha-saathi-api.vercel.app/admin).
+- Both production URLs were verified live (`200 OK`): interactive E2E flows, live Vision `POST /api/v1/scan-parchi`, QR cold recovery (`/audio/scan_de0000000000000000000001`), 10s neural Urdu voice playback, and WCAG 2.2 AA & UI checks passed against `https://nuskha-saathi-rose.vercel.app`.
 
 ## Verified Test Coverage & Honest Limits
 

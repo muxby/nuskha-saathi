@@ -4,9 +4,9 @@
 
 Built for the CYE 2026 Hackathon (finale: 2 December 2026, Pak-China Friendship Center, Islamabad).
 
-[Hosted frontend](https://nuskha-saathi-rose.vercel.app) · [API docs](https://nuskha-saathi-api.onrender.com/docs) · [Pitch video](docs/videos/Nuskha%20Saathi%20-%20Revised%20Pitch.mp4) · [Pitch deck (PDF)](docs/Nuskha_Saathi_CYE2026_Pitch_Deck.pdf)
+[Hosted frontend](https://nuskha-saathi-rose.vercel.app) · [API docs](https://nuskha-saathi-api.vercel.app/docs) · [Pitch video](docs/videos/Nuskha%20Saathi%20-%20Scored%20Pitch.mp4) · [Pitch deck (PDF)](docs/Nuskha_Saathi_CYE2026_Pitch_Deck.pdf)
 
-![Nuskha Saathi home screen on desktop](docs/ui-redesign/Desktop.png)
+![Nuskha Saathi home screen on desktop](docs/ui-redesign/desktop.png)
 
 ## The Problem
 
@@ -35,7 +35,7 @@ Intended users: OPD desks, Lady Health Workers, pharmacy counters, and patients 
 
 | English | Urdu |
 | --- | --- |
-| ![English mobile](docs/ui-redesign/Phone%20eng.png) | ![Urdu mobile](docs/ui-redesign/phone%20Urdu.png) |
+| ![English mobile](docs/ui-redesign/phone-en.png) | ![Urdu mobile](docs/ui-redesign/phone-ur.png) |
 
 - **Scan:** live camera or upload, photo downsized in the browser for slow networks.
 - **Result:** a review headline, verified/refused lines, available refusal crops, and interaction banners with FDA source text. Provider failures are shown separately from unreadable handwriting.
@@ -94,12 +94,12 @@ flowchart LR
 | Layer | Tech |
 | --- | --- |
 | Frontend | Next.js 16, React 19, Tailwind, Lucide, `qrcode.react`, Noto Nastaliq / Naskh Urdu fonts, service worker for offline |
-| Backend | FastAPI, Pydantic, Pillow, RapidFuzz, httpx, ffmpeg (Docker) |
+| Backend | FastAPI, Pydantic, Pillow, RapidFuzz, httpx |
 | Vision | Google Gemini (`gemini-2.5-flash`), optional OpenRouter and FreeAPI ImgChat as fallbacks |
 | Clinical data | Team-curated `pk_formulary.json` (332 brands) and `pk_interactions_fallback.json` (73 pairs, FDA excerpts attributed), openFDA Drug Label API, WHO AWaRe tiers |
-| Voice | freeapi.pro Urdu neural voices (Uzma, Asad, Gul, Salman), Azure Speech fallback, Uplift Scribe → FreeAPI Transcribe → Gemini → OpenRouter for speech-to-text |
-| Storage | Local SQLite on the backend instance; reference Postgres schema in [`backend/sql/supabase_schema.sql`](nuskha-saathi/backend/sql/supabase_schema.sql); this schema alone does not configure a hosted database |
-| Hosting | Vercel (frontend), Render Docker (backend) |
+| Voice | freeapi.pro Urdu neural voices (Uzma, Asad, Gul, Salman), Azure Speech fallback, Uplift Scribe -> FreeAPI Transcribe -> Gemini -> OpenRouter for speech-to-text |
+| Storage | Local SQLite on the backend instance (ephemeral `/tmp` on Vercel serverless); reference Postgres schema in [`backend/sql/supabase_schema.sql`](nuskha-saathi/backend/sql/supabase_schema.sql) |
+| Hosting | Vercel (frontend PWA & FastAPI backend) |
 
 Full API list, environment variables, and disclosure of every third-party service are in [`nuskha-saathi/README.md`](nuskha-saathi/README.md). What each service receives is in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), and the safety contract is in [`docs/SECURITY_PLAN.md`](docs/SECURITY_PLAN.md).
 
@@ -117,9 +117,9 @@ Implementation snapshot: **28 November 2026**, following the planned 21–27 Nov
 | 6. Polish and submit | Video, deck, disclosure | Video, deck, and disclosure docs are in the repository. Submission status is not confirmed by these files |
 | 7. Rehearsal | 90-second demo, Q&A | Planned for 28 Nov – 1 Dec; completion is not recorded here |
 
-**Release checklist:** rehearse the 90-second demo, including one offline run; check [`/health`](https://nuskha-saathi-api.onrender.com/health) before going on stage; confirm submission separately.
+**Release checklist:** rehearse the 90-second demo, including one offline run; check [`/health`](https://nuskha-saathi-api.vercel.app/health) before going on stage; confirm submission separately.
 
-**Honest limits.** Live handwriting accuracy across many doctors, native-listener review of less common brand names in Urdu audio, and physical phone cameras still need real-world testing. The free voice and photo-reader providers have no uptime guarantee, and some are for non-commercial use. The free Render instance sleeps and can lose saved data on restart. Regional languages (Pashto, Sindhi) are not shipped.
+**Honest limits.** Live handwriting accuracy across many doctors, native-listener review of less common brand names in Urdu audio, and physical phone cameras still need real-world testing. The free voice and photo-reader providers have no uptime guarantee, and some are for non-commercial use. Vercel serverless backend storage is ephemeral (`/tmp`), so browser persistence backs saved prescriptions and on-site reminders. Regional languages (Pashto, Sindhi) are not shipped.
 
 ## Getting Started
 

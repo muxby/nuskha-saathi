@@ -1,11 +1,11 @@
 # Nuskha Saathi — Working Docs
 
-Project documentation, specifications, pitch materials, and implementation notes live here. The [master idea specification](specifications/nuskha-saathi-dawa-guard-master-idea-spec.md) preserves the original proposal unchanged. Phases 1–3 describe the current implementation as of 28 November 2026; phases 4–7 retain the original sprint plan. For implemented behavior, use the current code and API contracts alongside these notes.
+Project documentation, pitch materials, and implementation notes live here. Phases 1–3 describe the current implementation as of 28 November 2026; phases 4–7 retain the original sprint plan. For implemented behavior, use the current code and API contracts alongside these notes.
 
 | Doc | Use it for |
 | :--- | :--- |
-| [specifications/nuskha-saathi-dawa-guard-master-idea-spec.md](specifications/nuskha-saathi-dawa-guard-master-idea-spec.md) | Original Dawa-Guard proposal and detailed specification. |
-| [videos](videos/) | Revised and scored pitch videos; [music credit](videos/Music%20credit.md). |
+| [Scored Pitch video](videos/Nuskha%20Saathi%20-%20Scored%20Pitch.mp4) | Latest pitch video and [music credit](videos/Music%20credit.md). |
+| [Pitch deck (PDF)](Nuskha_Saathi_CYE2026_Pitch_Deck.pdf) | Presentation slides for CYE 2026. |
 | [DEPLOYMENT.md](DEPLOYMENT.md) | Backend/frontend hosting, environment variables, and connection checks. |
 | [ADMIN_PANEL.md](ADMIN_PANEL.md) | Private diagnostics, self-tests, and backend availability controls. |
 | [SECURITY_PLAN.md](SECURITY_PLAN.md) | Clinical safety boundary, refusal locks, privacy, secrets, and stage-failure controls. |
