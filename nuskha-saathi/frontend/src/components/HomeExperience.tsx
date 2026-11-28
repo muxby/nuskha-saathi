@@ -18,7 +18,7 @@ import {
   Clock3,
   Camera,
   Volume2,
-  VolumeX,
+  Pause,
   ScanLine,
   CheckCircle2,
   Eye,
@@ -32,7 +32,14 @@ import {
   StripArt,
 } from "./MedicalArt";
 import OpticalPrismFilter from "./OpticalPrismFilter";
-import type { SavedReminderItem, ScanResult } from "@/lib/api";
+import SpeakerButton, { announceAudio } from "./SpeakerButton";
+import { urduSpeechUrl, type SavedReminderItem, type ScanResult } from "@/lib/api";
+
+const SILENT_PRIME =
+  "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQgAAACAgICAgICAgA==";
+
+const HERO_URDU_GUIDE =
+  "السلام علیکم، برائے مہربانی اپنی صحت کا خیال رکھیں اور دوا وقت پر لیں۔ آپ کی دوا پیناڈول پانچ سو ملی گرام ہے۔ اس کی ایک گولی صبح اور ایک گولی رات، کھانے کے بعد سادہ پانی کے ساتھ لیں۔";
 
 type ExplainerStep = "read" | "safety" | "verify";
 
@@ -53,6 +60,93 @@ export default function HomeExperience({
   const [pulseWave, setPulseWave] = useState(false);
   const portalRef = useRef<HTMLDivElement>(null);
   const homeRootRef = useRef<HTMLDivElement>(null);
+  const heroAudioRef = useRef<HTMLAudioElement | null>(null);
+  const heroSpeechUrlRef = useRef<string | null>(null);
+  const heroSpeechReqRef = useRef(0);
+
+  useEffect(() => {
+    const onExternalPlay = (e: Event) => {
+      if ((e as CustomEvent).detail !== "hero-pill") {
+        heroSpeechReqRef.current += 1;
+        heroAudioRef.current?.pause();
+        setPulseWave(false);
+      }
+    };
+    window.addEventListener("nuskha-play", onExternalPlay);
+    return () => {
+      window.removeEventListener("nuskha-play", onExternalPlay);
+      heroSpeechReqRef.current += 1;
+      heroAudioRef.current?.pause();
+    };
+  }, []);
+
+  async function toggleHeroVoice() {
+    if (pulseWave) {
+      heroSpeechReqRef.current += 1;
+      heroAudioRef.current?.pause();
+      if (typeof window !== "undefined") window.speechSynthesis?.cancel();
+      setPulseWave(false);
+      return;
+    }
+
+    announceAudio("hero-pill");
+    const reqId = ++heroSpeechReqRef.current;
+    setPulseWave(true);
+
+    if (heroAudioRef.current && heroSpeechUrlRef.current) {
+      try {
+        heroAudioRef.current.currentTime = 0;
+        await heroAudioRef.current.play();
+        return;
+      } catch {
+        // Fall through to re-prime
+      }
+    }
+
+    const element = new Audio(SILENT_PRIME);
+    void element.play().catch(() => undefined);
+
+    let url = heroSpeechUrlRef.current;
+    if (!url) {
+      url = await urduSpeechUrl(HERO_URDU_GUIDE).catch(() => null);
+      if (url) heroSpeechUrlRef.current = url;
+    }
+    if (reqId !== heroSpeechReqRef.current) return;
+
+    if (url) {
+      element.onplaying = () => setPulseWave(true);
+      element.onpause = () => setPulseWave(false);
+      element.onended = () => setPulseWave(false);
+      element.onerror = () => setPulseWave(false);
+      heroAudioRef.current = element;
+      element.src = url;
+      try {
+        await element.play();
+        return;
+      } catch {
+        // Fall through to Urdu device voice if audio element blocked
+      }
+    }
+
+    const urduVoice =
+      typeof window !== "undefined"
+        ? window.speechSynthesis
+            ?.getVoices()
+            .find((v) => v.lang.toLowerCase().startsWith("ur"))
+        : undefined;
+    if (urduVoice) {
+      const utterance = new SpeechSynthesisUtterance(HERO_URDU_GUIDE);
+      utterance.voice = urduVoice;
+      utterance.lang = urduVoice.lang;
+      utterance.rate = 0.92;
+      utterance.onend = () => setPulseWave(false);
+      utterance.onerror = () => setPulseWave(false);
+      window.speechSynthesis.speak(utterance);
+      return;
+    }
+
+    setPulseWave(false);
+  }
 
   useEffect(() => {
     const portal = portalRef.current;
@@ -213,10 +307,6 @@ export default function HomeExperience({
         </svg>
 
         <div className="content-wrap pill-hero-inner">
-          <div className="pill-hero-top">
-            <span className="pill-hero-eyebrow">{t("heroTag")}</span>
-          </div>
-
           {/* Center Monumental Expanding Pill Aperture */}
           <div className="pill-center-unit">
             <h1 className="sr-only">
@@ -258,17 +348,19 @@ export default function HomeExperience({
                     <strong className="portal-rx-dose" dir="ltr">
                       1 · 0 · 1
                     </strong>
+                    <span className="portal-rx-meal">{t("afterFood")}</span>
                   </div>
                 </div>
 
                 <button
                   type="button"
                   className={`portal-edge-btn portal-edge-end ${pulseWave ? "is-active" : ""}`}
-                  onClick={() => setPulseWave((v) => !v)}
-                  aria-label={t("urduVoice")}
+                  onClick={() => void toggleHeroVoice()}
+                  aria-label={pulseWave ? t("pause") : t("urduVoice")}
+                  title={t("urduVoice")}
                   aria-pressed={pulseWave}
                 >
-                  {pulseWave ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                  {pulseWave ? <Pause size={16} /> : <Volume2 size={16} />}
                 </button>
 
                 {pulseWave && (
@@ -294,15 +386,10 @@ export default function HomeExperience({
             <p className="pill-sub-statement">{t("heroOne")} <em>{t("heroTwo")}</em></p>
           </div>
 
-          {/* Bottom Baseline Editorial Anchor Bar (like the video) */}
+          {/* Bottom Baseline Editorial Anchor Bar */}
           <div className="pill-hero-footer">
             <div className="pill-editorial-blurb">
               <p className="pill-editorial-copy">
-                {t("heroEditorialCap") && (
-                  <span className="editorial-dropcap" aria-hidden="true">
-                    {t("heroEditorialCap")}
-                  </span>
-                )}
                 {t("heroEditorialRest")}
               </p>
             </div>
@@ -321,14 +408,6 @@ export default function HomeExperience({
                 <span className="desktop-copy">{t("scan")}</span>
                 <span className="mobile-copy">{t("openCamera")}</span>
                 <ArrowRight className="directional" size={16} />
-              </button>
-              <button
-                type="button"
-                className="pill-secondary-link"
-                onClick={() => navigate("verify")}
-              >
-                <ShieldCheck size={16} />
-                <span>{t("verify")}</span>
               </button>
             </div>
           </div>
@@ -349,7 +428,7 @@ export default function HomeExperience({
       {/* Band 2: Porcelain Sheet — Strictly below the fold */}
       <div id="how-it-works" className="editorial-sheet">
         <div className="content-wrap sheet-inner">
-          {/* Interactive Workflow Explorer */}
+          {/* Interactive Workflow Explorer (Minimal Swiss Layout) */}
           <section
             className="workspace-frame reveal-block"
             data-reveal
@@ -361,7 +440,6 @@ export default function HomeExperience({
                   {t("workspaceEyebrow")}
                 </span>
                 <h2>{t("workspaceTitle")}</h2>
-                <p>{t("workspaceSub")}</p>
               </div>
               <div
                 className="workspace-tabs"
@@ -389,134 +467,113 @@ export default function HomeExperience({
               </div>
             </div>
 
-            <div className="workspace-body">
-              <div className="workspace-canvas">
-                <div className="canvas-header-row">
-                  <span className="sample-pill">{t("sampleLabel")}</span>
-                  <span className="canvas-step-chip">
-                    {t(explainerCopy[step].chipKey)}
-                  </span>
-                </div>
-
-                <div className="canvas-split">
-                  <div className="canvas-copy">
-                    <h3>{t(explainerCopy[step].titleKey)}</h3>
-                    <p>{t(explainerCopy[step].descKey)}</p>
-                    <button
-                      type="button"
-                      className="primary-button"
-                      onClick={() =>
-                        navigate(step === "verify" ? "verify" : "scan")
-                      }
-                    >
-                      {step === "verify" ? (
-                        <ShieldCheck size={18} />
-                      ) : (
-                        <Camera size={18} />
-                      )}
-                      <span>{t(step === "verify" ? "verify" : "scan")}</span>
-                      <ArrowRight className="directional" size={17} />
-                    </button>
-                  </div>
-
-                  <div className="canvas-visual" key={step} aria-hidden="true">
-                    {step === "read" && (
-                      <div className="preview-ocr-card">
-                        <div className="ocr-line">
-                          <span className="ocr-raw" dir="ltr">
-                            &ldquo;Panadol 500mg 1+0+1&rdquo;
-                          </span>
-                          <span className="ocr-badge-good">
-                            <CheckCircle2 size={14} />
-                            {t("identityMatched")}
-                          </span>
-                        </div>
-                        <div className="ocr-line">
-                          <span className="ocr-raw" dir="ltr">
-                            &ldquo;??? 250mg OD&rdquo;
-                          </span>
-                          <span className="ocr-badge-warn">
-                            <AlertTriangle size={14} />
-                            {t("confirmationRequired")}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-                    {step === "safety" && (
-                      <div className="preview-routine-card">
-                        <div className="preview-slot">
-                          <Sunrise size={22} />
-                          <span>{t("morning")}</span>
-                          <strong>1</strong>
-                        </div>
-                        <div className="preview-slot is-muted">
-                          <Sun size={22} />
-                          <span>{t("afternoon")}</span>
-                          <strong>0</strong>
-                        </div>
-                        <div className="preview-slot">
-                          <Moon size={22} />
-                          <span>{t("night")}</span>
-                          <strong>1</strong>
-                        </div>
-                      </div>
-                    )}
-                    {step === "verify" && (
-                      <div className="preview-verify-stack">
-                        <StripArt />
-                        <div className="preview-audio-pill">
-                          <Volume2 size={17} />
-                          <div className="mini-wave">
-                            {[10, 22, 16, 28, 18, 12, 24, 14].map((h, i) => (
-                              <i key={i} style={{ height: h }} />
-                            ))}
-                          </div>
-                          <span>{t("urduVoice")}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
+            <div className="workspace-minimal-grid">
+              <div className="workspace-minimal-copy">
+                <span className="workspace-step-num" aria-hidden="true">
+                  {step === "read" ? "01" : step === "safety" ? "02" : "03"}
+                </span>
+                <h3>{t(explainerCopy[step].titleKey)}</h3>
+                <p>{t(explainerCopy[step].descKey)}</p>
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => navigate("scan")}
+                >
+                  <Camera size={18} />
+                  <span>{t("scan")}</span>
+                  <ArrowRight className="directional" size={17} />
+                </button>
               </div>
 
-              <aside
-                className="workspace-rail"
-                aria-label={t("timelineHeading")}
-              >
-                <div className="rail-head">
-                  <strong>{t("timelineHeading")}</strong>
+              <div className="workspace-minimal-specimen" key={step}>
+                {step === "read" && (
+                  <div className="specimen-rows" aria-hidden="true">
+                    <div className="specimen-row">
+                      <span dir="ltr">Augmentin 625 mg</span>
+                      <span className="specimen-status is-good">
+                        <CheckCircle2 size={14} />
+                        {t("identityMatched")}
+                      </span>
+                    </div>
+                    <div className="specimen-row">
+                      <span dir="ltr">Unclear line</span>
+                      <span className="specimen-status is-warn">
+                        <AlertTriangle size={14} />
+                        {t("confirmationRequired")}
+                      </span>
+                    </div>
+                  </div>
+                )}
+
+                {step === "safety" && (
+                  <div className="specimen-routine" aria-hidden="true">
+                    <div className="preview-routine-card">
+                      <div className="preview-slot">
+                        <Sunrise size={20} />
+                        <span>{t("morning")}</span>
+                        <strong>1</strong>
+                      </div>
+                      <div className="preview-slot is-muted">
+                        <Sun size={20} />
+                        <span>{t("afternoon")}</span>
+                        <strong>0</strong>
+                      </div>
+                      <div className="preview-slot">
+                        <Moon size={20} />
+                        <span>{t("night")}</span>
+                        <strong>1</strong>
+                      </div>
+                    </div>
+                    <p className="specimen-footnote">{t("afterFood")} · {t("timelineHigh")}</p>
+                  </div>
+                )}
+
+                {step === "verify" && (
+                  <div className="specimen-voice-card">
+                    <p className="specimen-voice-quote" dir="rtl" lang="ur">
+                      &ldquo;پیناڈول پانچ سو ملی گرام — ایک گولی صبح اور رات، کھانے کے بعد سادہ پانی کے ساتھ لیں۔&rdquo;
+                    </p>
+                    <div className="specimen-voice-actions">
+                      <SpeakerButton
+                        text={HERO_URDU_GUIDE}
+                        label={t("urduVoice")}
+                      />
+                      <span>{t("urduVoice")} · 10s</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="workspace-pillars" aria-label={t("timelineHeading")}>
+              <div className="pillar-item">
+                <ShieldAlert size={16} />
+                <div>
+                  <strong>{t("timelineHigh")}</strong>
+                  <span>{t("timelineHighSub")}</span>
                 </div>
-                <div className="rail-cards">
-                  <div className="rail-card">
-                    <IconMedallion icon={ShieldAlert} tone="neutral" size={17} />
-                    <div>
-                      <strong>{t("timelineHigh")}</strong>
-                      <span>{t("timelineHighSub")}</span>
-                    </div>
-                  </div>
-                  <div className="rail-card">
-                    <IconMedallion icon={AlertTriangle} tone="neutral" size={17} />
-                    <div>
-                      <strong>{t("timelineBlur")}</strong>
-                      <span>{t("timelineBlurSub")}</span>
-                    </div>
-                  </div>
-                  <div className="rail-card">
-                    <IconMedallion icon={CheckCircle2} tone="blue" size={17} />
-                    <div>
-                      <strong>{t("timelineMatch")}</strong>
-                      <span>{t("timelineMatchSub")}</span>
-                    </div>
-                  </div>
-                  <div className="rail-card">
-                    <IconMedallion icon={Volume2} tone="neutral" size={17} />
-                    <div>
-                      <strong>{t("timelineUrdu")}</strong>
-                      <span>{t("timelineUrduSub")}</span>
-                    </div>
-                  </div>
+              </div>
+              <div className="pillar-item">
+                <AlertTriangle size={16} />
+                <div>
+                  <strong>{t("timelineBlur")}</strong>
+                  <span>{t("timelineBlurSub")}</span>
                 </div>
-              </aside>
+              </div>
+              <div className="pillar-item">
+                <CheckCircle2 size={16} />
+                <div>
+                  <strong>{t("timelineMatch")}</strong>
+                  <span>{t("timelineMatchSub")}</span>
+                </div>
+              </div>
+              <div className="pillar-item">
+                <Volume2 size={16} />
+                <div>
+                  <strong>{t("timelineUrdu")}</strong>
+                  <span>{t("timelineUrduSub")}</span>
+                </div>
+              </div>
             </div>
           </section>
 

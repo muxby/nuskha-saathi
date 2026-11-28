@@ -22,7 +22,7 @@ import { useLanguage } from "@/lib/i18n";
 import SpeakerButton from "./SpeakerButton";
 import StripVerifierModal from "./StripVerifierModal";
 import ClinicalText from "./ClinicalText";
-import { doseLine } from "@/lib/urduDose";
+import { caringUrduSpeech, doseLine } from "@/lib/urduDose";
 import MedicineExplorerModal from "./MedicineExplorerModal";
 const slots = [
   { key: "morning", icon: Sunrise },
@@ -62,6 +62,7 @@ export default function VisualDoseCard({
     document.body.classList.remove("print-one");
     card?.removeAttribute("data-print-selected");
   }
+  const cardSpeech = caringUrduSpeech(medication);
   const isNonTabletUnit = /(gum paint|gel|cream|ointment|lotion|drop|spray|mouthwash|rinse|syp|syrup|ml)/i.test(
     medication.raw_text || "",
   );
@@ -86,9 +87,9 @@ export default function VisualDoseCard({
           </div>
         </div>
         <SpeakerButton
-          text={scan.urdu_script}
-          audioUrl={scan.audio_urdu_url}
-          label={t("fullAudio")}
+          text={cardSpeech || scan.urdu_script}
+          audioUrl={cardSpeech ? undefined : scan.audio_urdu_url}
+          label={t("listen")}
         />
       </div>
       <p className="medicine-match">
