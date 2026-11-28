@@ -432,10 +432,12 @@ function downloadIcsSchedule(items: Array<{ brand_name: string; preferred_time?:
 
 export function ReminderExperience({
   scan,
+  reminders,
   onRemindersChanged,
   onTestAlert,
 }: {
   scan: ScanResult | null;
+  reminders?: SavedReminderItem[];
   onRemindersChanged?: (items: SavedReminderItem[]) => void;
   onTestAlert?: (label: string, time: string) => void;
 }) {
@@ -461,6 +463,12 @@ export function ReminderExperience({
   useEffect(() => {
     setBrandName(confirmed[0]?.brand_matched || "Augmentin");
   }, [scan?.scan_id]);
+
+  useEffect(() => {
+    if (reminders) {
+      setSavedReminders(reminders);
+    }
+  }, [reminders]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && "Notification" in window) {

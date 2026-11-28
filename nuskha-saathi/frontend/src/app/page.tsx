@@ -403,15 +403,17 @@ export default function Home() {
                       writeLocalReminders(next);
                       return next;
                     });
-                    void updateReminderStatus(patientId, id, "TAKEN", stamp)
-                      .then((updated) =>
-                        setActiveReminders((prev) => {
-                          const next = prev.map((r) => (r.id === id ? updated : r));
-                          writeLocalReminders(next);
-                          return next;
-                        }),
-                      )
-                      .catch(() => {});
+                    if (!id.startsWith("web-")) {
+                      void updateReminderStatus(patientId, id, "TAKEN", stamp)
+                        .then((updated) =>
+                          setActiveReminders((prev) => {
+                            const next = prev.map((r) => (r.id === id ? updated : r));
+                            writeLocalReminders(next);
+                            return next;
+                          }),
+                        )
+                        .catch(() => {});
+                    }
                     setDueToast(null);
                   }}
                 >
@@ -601,6 +603,7 @@ export default function Home() {
           {view === "reminders" && (
             <ReminderExperience
               scan={scan}
+              reminders={activeReminders}
               onRemindersChanged={(items) => {
                 setActiveReminders(items);
                 writeLocalReminders(items);
