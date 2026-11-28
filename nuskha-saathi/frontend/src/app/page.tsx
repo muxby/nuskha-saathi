@@ -11,9 +11,12 @@ import {
 } from "@/components/MedicineLibrary";
 import {
   getPatientId,
+  mergeReminders,
   readLocalCabinet,
+  readLocalReminders,
   readRecords,
   writeLocalCabinet,
+  writeLocalReminders,
   writeRecords,
   type SavedPrescription,
 } from "@/lib/records";
@@ -93,6 +96,7 @@ export default function Home() {
   const [useCabinet, setUseCabinet] = useState(true);
   const [activeReminders, setActiveReminders] = useState<SavedReminderItem[]>([]);
   const [dueToast, setDueToast] = useState<{ id?: string; label: string; time: string } | null>(null);
+  const firedRemindersRef = useRef<Set<string>>(new Set());
 
   function triggerDoseNotification(label: string, time: string, id?: string) {
     setDueToast({ id, label, time });
@@ -108,6 +112,8 @@ export default function Home() {
     setRecords(readRecords());
     const localCab = readLocalCabinet();
     if (localCab.length) setCabinetItems(localCab);
+    const localRem = readLocalReminders();
+    if (localRem.length) setActiveReminders(localRem);
     const pid = getPatientId();
     setPatientId(pid);
 
@@ -126,7 +132,11 @@ export default function Home() {
     });
     void fetchReminders(pid, ctrl.signal)
       .then((res) => {
-        if (!ctrl.signal.aborted) setActiveReminders(res.reminders);
+        if (!ctrl.signal.aborted) {
+          const merged = mergeReminders(res.reminders, readLocalReminders());
+          setActiveReminders(merged);
+          writeLocalReminders(merged);
+        }
       })
       .catch(() => {});
     return () => ctrl.abort();
@@ -134,16 +144,19 @@ export default function Home() {
 
   useEffect(() => {
     if (!activeReminders.length) return;
-    let lastMinute = "";
     const check = () => {
       const now = new Date();
+      const ymd = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
       const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      if (hhmm === lastMinute) return;
-      const due = activeReminders.filter(
-        (r) => r.status !== "TAKEN" && (r.preferred_time || "08:00") === hhmm,
-      );
+      const due = activeReminders.filter((r) => {
+        if (r.status === "TAKEN") return false;
+        if ((r.preferred_time || "08:00") !== hhmm) return false;
+        return !firedRemindersRef.current.has(`${ymd}:${r.id}:${hhmm}`);
+      });
       if (due.length > 0) {
-        lastMinute = hhmm;
+        for (const d of due) {
+          firedRemindersRef.current.add(`${ymd}:${d.id}:${hhmm}`);
+        }
         triggerDoseNotification(
           due.map((d) => d.brand_name).join(", "),
           hhmm,
@@ -151,7 +164,8 @@ export default function Home() {
         );
       }
     };
-    const timer = window.setInterval(check, 20_000);
+    check();
+    const timer = window.setInterval(check, 10_000);
     return () => window.clearInterval(timer);
   }, [activeReminders]);
 
@@ -353,10 +367,15 @@ export default function Home() {
     }
   }
 
+  const pendingReminderCount = activeReminders.filter(
+    (r) => r.status !== "TAKEN",
+  ).length;
+
   return (
       <AppShell
         view={view}
         navigate={navigate}
+        pendingReminderCount={pendingReminderCount}
         onTripleLogoTap={() => setDemoOpen(true)}
       >
         {dueToast && (
@@ -376,9 +395,21 @@ export default function Home() {
                   className="secondary-button"
                   onClick={() => {
                     const id = dueToast.id!;
-                    void updateReminderStatus(patientId, id, "TAKEN", "Taken from alert")
+                    const stamp = `Taken at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+                    setActiveReminders((prev) => {
+                      const next = prev.map((r) =>
+                        r.id === id ? { ...r, status: "TAKEN", adherence_reply: stamp } : r,
+                      );
+                      writeLocalReminders(next);
+                      return next;
+                    });
+                    void updateReminderStatus(patientId, id, "TAKEN", stamp)
                       .then((updated) =>
-                        setActiveReminders((prev) => prev.map((r) => (r.id === id ? updated : r))),
+                        setActiveReminders((prev) => {
+                          const next = prev.map((r) => (r.id === id ? updated : r));
+                          writeLocalReminders(next);
+                          return next;
+                        }),
                       )
                       .catch(() => {});
                     setDueToast(null);
@@ -404,7 +435,11 @@ export default function Home() {
           <ProcessingExperience image={original} />
         </div>
       ) : view === "home" ? (
-        <HomeExperience navigate={navigate} scan={scan} />
+        <HomeExperience
+          navigate={navigate}
+          scan={scan}
+          reminders={activeReminders}
+        />
       ) : (
         <div className="content-wrap inner-page">
           <div className="section-heading">
@@ -566,7 +601,10 @@ export default function Home() {
           {view === "reminders" && (
             <ReminderExperience
               scan={scan}
-              onRemindersChanged={setActiveReminders}
+              onRemindersChanged={(items) => {
+                setActiveReminders(items);
+                writeLocalReminders(items);
+              }}
               onTestAlert={(label, time) => triggerDoseNotification(label, time)}
             />
           )}

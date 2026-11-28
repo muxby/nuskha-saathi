@@ -39,7 +39,14 @@ import {
   type ScanResult,
 } from "@/lib/api";
 import SpeakerButton from "@/components/SpeakerButton";
-import { getPatientId, type SavedPrescription } from "@/lib/records";
+import {
+  getPatientId,
+  markReminderDeletedLocally,
+  mergeReminders,
+  readLocalReminders,
+  writeLocalReminders,
+  type SavedPrescription,
+} from "@/lib/records";
 import { LanguageSwitch, useLanguage } from "@/lib/i18n";
 import { IconMedallion } from "@/components/MedicalArt";
 import ActiveCabinetView from "@/components/ActiveCabinetView";
@@ -459,6 +466,11 @@ export function ReminderExperience({
     if (typeof window !== "undefined" && "Notification" in window) {
       setNotifPermission(Notification.permission);
     }
+    const localInitial = readLocalReminders();
+    if (localInitial.length > 0) {
+      setSavedReminders(localInitial);
+      onRemindersChanged?.(localInitial);
+    }
     const ctrl = new AbortController();
     void fetchHealth(ctrl.signal).then((h) => {
       if (!ctrl.signal.aborted && h?.capabilities?.whatsapp_configured) {
@@ -469,39 +481,70 @@ export function ReminderExperience({
       .then((res) => {
         if (!ctrl.signal.aborted) {
           setWaConfigured(res.configured);
-          setSavedReminders(res.reminders);
-          onRemindersChanged?.(res.reminders);
+          const merged = mergeReminders(res.reminders, readLocalReminders());
+          setSavedReminders(merged);
+          writeLocalReminders(merged);
+          onRemindersChanged?.(merged);
         }
       })
       .catch(() => {
-        // Keep empty list silently on offline load
+        // Keep local reminders silently on offline load
       });
     return () => ctrl.abort();
   }, []);
 
-  // Poll every 20s to fire local in-app / browser notifications on due minute
+  // Poll to show inline alert banner in panel on due minute (global chime/toast handled in page.tsx)
   useEffect(() => {
     if (!savedReminders.length) return;
-    let lastTriggered = "";
     const checkDue = () => {
       const now = new Date();
       const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-      if (hhmm === lastTriggered) return;
-      const matches = savedReminders.filter((r) => (r.preferred_time || "08:00") === hhmm);
+      const matches = savedReminders.filter(
+        (r) => r.status !== "TAKEN" && (r.preferred_time || "08:00") === hhmm,
+      );
       if (matches.length > 0) {
-        lastTriggered = hhmm;
         const label = matches.map((m) => m.brand_name).join(", ");
         setDueAlert(`${label} (${hhmm})`);
-        if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted") {
-          new Notification("Nuskha Saathi Reminder", {
-            body: `Time for your dose: ${label}`,
-          });
-        }
       }
     };
-    const id = window.setInterval(checkDue, 20_000);
+    checkDue();
+    const id = window.setInterval(checkDue, 15_000);
     return () => window.clearInterval(id);
   }, [savedReminders]);
+
+  function commitReminders(next: SavedReminderItem[]) {
+    const sorted = mergeReminders([], next);
+    setSavedReminders(sorted);
+    writeLocalReminders(sorted);
+    onRemindersChanged?.(sorted);
+  }
+
+  function makeLocalReminder(
+    targetBrand: string,
+    slotTime: string,
+    cleanPhone: string,
+    id?: string,
+    status = "SCHEDULED",
+    day3?: string,
+  ): SavedReminderItem {
+    const nowIso = new Date().toISOString();
+    return {
+      id: id || `web-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      patient_id: getPatientId(),
+      scan_id: scan?.scan_id || null,
+      brand_name: targetBrand,
+      phone_e164: cleanPhone,
+      channel: cleanPhone ? "whatsapp" : "web",
+      status,
+      day3_checkin_due_at:
+        day3 || new Date(Date.now() + 3 * 86400 * 1000).toISOString(),
+      preferred_time: slotTime,
+      language: reminderLang,
+      adherence_reply: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+    };
+  }
 
   async function enableBrowserAlerts() {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -516,30 +559,51 @@ export function ReminderExperience({
   async function handleEnableReminder(e?: React.FormEvent) {
     e?.preventDefault();
     const targetBrand = brandName.trim() || confirmed[0]?.brand_matched || "Augmentin";
+    const cleanPhone = phone.trim();
+    const hasPhoneDigits = cleanPhone.replace(/\D/g, "").length >= 7;
     setBusy(true);
     setScheduleError("");
     setScheduleMsg("");
     try {
-      const res = await sendWhatsAppReminder({
-        patient_id: getPatientId(),
-        scan_id: scan?.scan_id || null,
-        brand_name: targetBrand,
-        phone_e164: phone,
-        reminder_type: reminderType,
-        send_voice_note: voiceNote,
-        preferred_time: time,
-        language: reminderLang,
-      });
-      if (res.whatsapp_scheduled) {
-        setScheduleMsg(`${t("backendScheduled")} (${res.provider || "whatsapp"})`);
-      } else {
-        setScheduleMsg(t("reminderLocalSaved"));
+      if (hasPhoneDigits) {
+        const res = await sendWhatsAppReminder({
+          patient_id: getPatientId(),
+          scan_id: scan?.scan_id || null,
+          brand_name: targetBrand,
+          phone_e164: cleanPhone,
+          reminder_type: reminderType,
+          send_voice_note: voiceNote,
+          preferred_time: time,
+          language: reminderLang,
+        }).catch(() => null);
+
+        if (res) {
+          setScheduleMsg(
+            res.whatsapp_scheduled
+              ? `${t("backendScheduled")} (${res.provider || "whatsapp"})`
+              : t("reminderLocalSaved"),
+          );
+          const created = makeLocalReminder(
+            targetBrand,
+            time,
+            cleanPhone,
+            res.reminder_id,
+            res.status || "SCHEDULED",
+            res.day3_checkin_due_at,
+          );
+          const latest = await fetchReminders(getPatientId()).catch(() => null);
+          const merged = mergeReminders(latest?.reminders || [], [
+            ...savedReminders,
+            created,
+          ]);
+          commitReminders(merged);
+          return;
+        }
       }
-      const latest = await fetchReminders(getPatientId()).catch(() => null);
-      if (latest) {
-        setSavedReminders(latest.reminders);
-        onRemindersChanged?.(latest.reminders);
-      }
+
+      const localOnly = makeLocalReminder(targetBrand, time, cleanPhone);
+      commitReminders([...savedReminders, localOnly]);
+      setScheduleMsg(t("reminderLocalSaved"));
     } catch (err) {
       setScheduleError(formatApiError(err, t("networkError")));
     } finally {
@@ -549,11 +613,14 @@ export function ReminderExperience({
 
   async function handleScheduleEntireRx() {
     if (!confirmed.length) return;
+    const cleanPhone = phone.trim();
+    const hasPhoneDigits = cleanPhone.replace(/\D/g, "").length >= 7;
     setBusy(true);
     setScheduleError("");
     setScheduleMsg("");
     try {
-      const jobs: Promise<unknown>[] = [];
+      const createdItems: SavedReminderItem[] = [];
+      const jobs: Promise<void>[] = [];
       for (const m of confirmed) {
         const brand = m.brand_matched || m.raw_text || "Medicine";
         const slots: string[] = [];
@@ -562,26 +629,46 @@ export function ReminderExperience({
         if (m.schedule?.night && m.schedule.night > 0) slots.push("21:00");
         if (!slots.length) slots.push(time);
         for (const slotTime of slots) {
-          jobs.push(
-            sendWhatsAppReminder({
-              patient_id: getPatientId(),
-              scan_id: scan?.scan_id || null,
-              brand_name: brand,
-              phone_e164: phone,
-              reminder_type: m.requires_day3_checkin ? "day3_checkin" : "daily_dose",
-              send_voice_note: voiceNote,
-              preferred_time: slotTime,
-              language: reminderLang,
-            }),
-          );
+          if (hasPhoneDigits) {
+            jobs.push(
+              sendWhatsAppReminder({
+                patient_id: getPatientId(),
+                scan_id: scan?.scan_id || null,
+                brand_name: brand,
+                phone_e164: cleanPhone,
+                reminder_type: m.requires_day3_checkin ? "day3_checkin" : "daily_dose",
+                send_voice_note: voiceNote,
+                preferred_time: slotTime,
+                language: reminderLang,
+              })
+                .then((res) => {
+                  createdItems.push(
+                    makeLocalReminder(
+                      brand,
+                      slotTime,
+                      cleanPhone,
+                      res.reminder_id,
+                      res.status || "SCHEDULED",
+                      res.day3_checkin_due_at,
+                    ),
+                  );
+                })
+                .catch(() => {
+                  createdItems.push(makeLocalReminder(brand, slotTime, cleanPhone));
+                }),
+            );
+          } else {
+            createdItems.push(makeLocalReminder(brand, slotTime, ""));
+          }
         }
       }
       await Promise.all(jobs);
       const latest = await fetchReminders(getPatientId()).catch(() => null);
-      if (latest) {
-        setSavedReminders(latest.reminders);
-        onRemindersChanged?.(latest.reminders);
-      }
+      const merged = mergeReminders(latest?.reminders || [], [
+        ...savedReminders,
+        ...createdItems,
+      ]);
+      commitReminders(merged);
       setScheduleMsg(t("reminderLocalSaved"));
     } catch (err) {
       setScheduleError(formatApiError(err, t("networkError")));
@@ -590,39 +677,54 @@ export function ReminderExperience({
     }
   }
 
-  async function handleMarkTaken(item: SavedReminderItem) {
-    try {
+  async function handleSetReminderStatus(
+    item: SavedReminderItem,
+    nextStatus: "TAKEN" | "SCHEDULED",
+    note?: string,
+  ) {
+    const updatedLocal: SavedReminderItem = {
+      ...item,
+      status: nextStatus,
+      adherence_reply: note ?? null,
+      updated_at: new Date().toISOString(),
+    };
+    commitReminders(
+      savedReminders.map((r) => (r.id === item.id ? updatedLocal : r)),
+    );
+    if (!item.id.startsWith("web-")) {
       const updated = await updateReminderStatus(
         getPatientId(),
         item.id,
-        "TAKEN",
-        `Taken at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
-      );
-      setSavedReminders((prev) => {
-        const next = prev.map((r) => (r.id === item.id ? updated : r));
-        onRemindersChanged?.(next);
-        return next;
-      });
-    } catch (err) {
-      setScheduleError(formatApiError(err, t("networkError")));
+        nextStatus,
+        note,
+      ).catch(() => null);
+      if (updated) {
+        commitReminders(
+          savedReminders.map((r) => (r.id === item.id ? updated : r)),
+        );
+      }
     }
   }
 
+  async function handleMarkTaken(item: SavedReminderItem) {
+    const stamp = `Taken at ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    await handleSetReminderStatus(item, "TAKEN", stamp);
+  }
+
   async function handleDeleteReminder(id: string) {
-    const ok = await deleteReminder(getPatientId(), id).catch(() => false);
-    if (ok) {
-      setSavedReminders((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        onRemindersChanged?.(next);
-        return next;
-      });
+    markReminderDeletedLocally(id);
+    commitReminders(savedReminders.filter((item) => item.id !== id));
+    if (!id.startsWith("web-")) {
+      await deleteReminder(getPatientId(), id).catch(() => false);
     }
   }
 
   function buildWhatsAppDirectUrl(item: SavedReminderItem): string {
-    const digits = item.phone_e164.replace(/\D/g, "");
+    const digits = (item.phone_e164 || "").replace(/\D/g, "");
     const text = `Nuskha Saathi Reminder (${item.preferred_time || "08:00"}): Time to take ${item.brand_name}.`;
-    return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
+    return digits.length >= 7
+      ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}`
+      : `https://wa.me/?text=${encodeURIComponent(text)}`;
   }
 
   return (
@@ -679,10 +781,11 @@ export function ReminderExperience({
           type="tel"
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
+          placeholder={t("reminderPhonePlaceholder")}
           dir="ltr"
-          required
           disabled={busy}
         />
+        <p className="reminder-field-hint">{t("waPhoneOptionalHint")}</p>
         <label htmlFor="reminder-time">{t("reminderTime")}</label>
         <div className="reminder-time-presets">
           {[
@@ -844,13 +947,13 @@ export function ReminderExperience({
                     </span>
                   </div>
                   <p className="reminder-meta-line" dir="ltr">
-                    {item.phone_e164} · {item.status === "SENT" ? "WhatsApp Sent" : item.status === "TAKEN" ? t("reminderTakenTag") : item.status === "UNCONFIGURED" ? t("reminderStatusLocal") : item.status}
+                    {item.phone_e164 ? item.phone_e164 : t("reminderWebModeTag")} · {item.status === "SENT" ? "WhatsApp Sent" : item.status === "TAKEN" ? t("reminderTakenTag") : item.status === "UNCONFIGURED" || item.status === "SCHEDULED" ? t("reminderStatusLocal") : item.status}
                   </p>
                   {item.adherence_reply && (
                     <p className="reminder-reply-tag">{item.adherence_reply}</p>
                   )}
                   <div className="reminder-card-actions">
-                    {item.status !== "TAKEN" && (
+                    {item.status !== "TAKEN" ? (
                       <button
                         type="button"
                         className="secondary-button"
@@ -858,6 +961,15 @@ export function ReminderExperience({
                       >
                         <Check size={15} />
                         <span>{t("reminderMarkTaken")}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        onClick={() => void handleSetReminderStatus(item, "SCHEDULED")}
+                      >
+                        <RefreshCw size={15} />
+                        <span>{t("reminderMarkPending")}</span>
                       </button>
                     )}
                     <SpeakerButton

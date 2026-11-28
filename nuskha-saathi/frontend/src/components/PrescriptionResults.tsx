@@ -119,7 +119,7 @@ export default function PrescriptionResults({
             {onScheduleReminders && confirmed.length > 0 && (
               <button
                 type="button"
-                className="secondary-button"
+                className="primary-button"
                 onClick={onScheduleReminders}
               >
                 <BellRing size={18} />
@@ -329,6 +329,16 @@ export default function PrescriptionResults({
               <span className="eyebrow">{t("results")}</span>
               <h2>{t("doseSchedule")}</h2>
             </div>
+            {onScheduleReminders && (
+              <button
+                type="button"
+                className="primary-button"
+                onClick={onScheduleReminders}
+              >
+                <BellRing size={18} />
+                {t("scheduleRemindersCta")}
+              </button>
+            )}
           </div>
           <div className="dose-grid">
             {confirmed.map((m) => (

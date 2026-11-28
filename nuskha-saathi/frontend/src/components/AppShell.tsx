@@ -35,11 +35,13 @@ const links = [
 export default function AppShell({
   view,
   navigate,
+  pendingReminderCount = 0,
   onTripleLogoTap,
   children,
 }: {
   view: View;
   navigate: (v: View) => void;
+  pendingReminderCount?: number;
   onTripleLogoTap?: () => void;
   children: ReactNode;
 }) {
@@ -105,7 +107,10 @@ export default function AppShell({
                 aria-current={view === target ? "page" : undefined}
                 onClick={() => navigate(target)}
               >
-                {t(key)}
+                <span>{t(key)}</span>
+                {target === "reminders" && pendingReminderCount > 0 && (
+                  <span className="nav-badge">{pendingReminderCount}</span>
+                )}
               </button>
             ))}
           </nav>
@@ -275,6 +280,11 @@ export default function AppShell({
             >
               <Icon size={20} strokeWidth={2} />
               <span>{t(shortKey)}</span>
+              {target === "reminders" && pendingReminderCount > 0 && (
+                <span className="nav-badge" aria-hidden="true">
+                  {pendingReminderCount}
+                </span>
+              )}
             </button>
           ))}
       </nav>

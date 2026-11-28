@@ -10,6 +10,7 @@ import {
   Sun,
   Moon,
   MessageCircle,
+  BellRing,
   ArrowRight,
   Pill,
   CalendarClock,
@@ -31,18 +32,22 @@ import {
   StripArt,
 } from "./MedicalArt";
 import OpticalPrismFilter from "./OpticalPrismFilter";
-import type { ScanResult } from "@/lib/api";
+import type { SavedReminderItem, ScanResult } from "@/lib/api";
 
 type ExplainerStep = "read" | "safety" | "verify";
 
 export default function HomeExperience({
   navigate,
   scan,
+  reminders = [],
 }: {
   navigate: (v: View) => void;
   scan: ScanResult | null;
+  reminders?: SavedReminderItem[];
 }) {
   const { t } = useLanguage();
+  const pendingReminders = reminders.filter((r) => r.status !== "TAKEN");
+  const nextReminder = pendingReminders[0] || null;
   const [step, setStep] = useState<ExplainerStep>("read");
   const [showRxOverlay, setShowRxOverlay] = useState(true);
   const [pulseWave, setPulseWave] = useState(false);
@@ -528,6 +533,50 @@ export default function HomeExperience({
 
           {/* Band 4: Patient Tools Bento Grid */}
           <section className="core-showcase">
+            <div className={`home-reminder-banner ${pendingReminders.length > 0 ? "has-active" : ""}`}>
+              <div className="home-reminder-banner-main">
+                <IconMedallion
+                  icon={BellRing}
+                  tone={pendingReminders.length > 0 ? "green" : "blue"}
+                  size={20}
+                />
+                <div className="home-reminder-banner-copy">
+                  <div className="home-reminder-banner-meta">
+                    <span className="eyebrow">
+                      {pendingReminders.length > 0
+                        ? `${pendingReminders.length} ${t("liveActiveBadge")}`
+                        : t("comingSoon")}
+                    </span>
+                  </div>
+                  <h3>
+                    {nextReminder
+                      ? `${t("homeReminderBannerActiveTitle")}: ${nextReminder.brand_name} (${nextReminder.preferred_time || "08:00"})`
+                      : reminders.length > 0
+                        ? t("homeReminderBannerAllDone")
+                        : t("homeReminderBannerEmptyTitle")}
+                  </h3>
+                  <p>
+                    {pendingReminders.length > 0
+                      ? pendingReminders
+                          .slice(0, 3)
+                          .map((r) => `${r.brand_name} · ${r.preferred_time || "08:00"}`)
+                          .join("  |  ")
+                      : t("homeReminderBannerEmptyBody")}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="primary-button home-reminder-cta"
+                onClick={() => navigate("reminders")}
+              >
+                <BellRing size={17} />
+                <span>
+                  {reminders.length > 0 ? t("homeReminderManage") : t("homeReminderQuickSet")}
+                </span>
+              </button>
+            </div>
+
             <div className="core-header-left">
               <span className="eyebrow">{t("coreEyebrow")}</span>
               <h2>{t("coreTitle")}</h2>
@@ -634,15 +683,23 @@ export default function HomeExperience({
               >
                 <div className="feature-top">
                   <IconMedallion
-                    icon={MessageCircle}
-                    tone="neutral"
+                    icon={BellRing}
+                    tone={pendingReminders.length > 0 ? "green" : "blue"}
                     size={18}
                   />
-                  <span className="eyebrow">{t("comingSoon")}</span>
+                  <span className="eyebrow">
+                    {pendingReminders.length > 0
+                      ? `05 · ${pendingReminders.length} ${t("liveActiveBadge")}`
+                      : `05 · ${t("comingSoon")}`}
+                  </span>
                 </div>
                 <div className="bento-copy-foot">
                   <h3>{t("remindersTitle")}</h3>
-                  <p>{t("remindersBody")}</p>
+                  <p>
+                    {nextReminder
+                      ? `${t("homeReminderBannerActiveTitle")}: ${nextReminder.brand_name} (${nextReminder.preferred_time || "08:00"})`
+                      : t("remindersBody")}
+                  </p>
                 </div>
               </button>
 
@@ -663,7 +720,25 @@ export default function HomeExperience({
               <IconMedallion icon={CalendarClock} tone="blue" size={18} />
             </div>
             <div className="panel mobile-schedule-panel">
-              {scan?.medications.some(
+              {pendingReminders.length > 0 ? (
+                <div className="mobile-reminder-summary">
+                  {pendingReminders.slice(0, 3).map((item) => (
+                    <div key={item.id} className="mobile-reminder-row">
+                      <strong dir="ltr">{item.brand_name}</strong>
+                      <span className="reminder-time-badge" dir="ltr">
+                        {item.preferred_time || "08:00"}
+                      </span>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    onClick={() => navigate("reminders")}
+                  >
+                    {t("homeReminderManage")}
+                  </button>
+                </div>
+              ) : scan?.medications.some(
                 (m) => m.status === "VERIFIED" && m.schedule,
               ) ? (
                 <>
@@ -710,6 +785,28 @@ export default function HomeExperience({
               <IconMedallion icon={Clock3} tone="neutral" size={18} />
               <strong>{t("prescriptions")}</strong>
               <span>{t("savedRecords")}</span>
+            </button>
+            <button
+              type="button"
+              className="mobile-reminder-card"
+              onClick={() => navigate("reminders")}
+            >
+              <IconMedallion
+                icon={BellRing}
+                tone={pendingReminders.length > 0 ? "green" : "blue"}
+                size={18}
+              />
+              <strong>
+                {t("remindersTitle")}
+                {pendingReminders.length > 0
+                  ? ` (${pendingReminders.length})`
+                  : ""}
+              </strong>
+              <span>
+                {nextReminder
+                  ? `${nextReminder.brand_name} · ${nextReminder.preferred_time || "08:00"}`
+                  : t("remindersBody")}
+              </span>
             </button>
           </div>
         </div>
