@@ -6,7 +6,7 @@ Built for the CYE 2026 Hackathon (finale: 2 December 2026, Pak-China Friendship 
 
 [Hosted frontend](https://nuskha-saathi-rose.vercel.app) · [API docs](https://nuskha-saathi-api.onrender.com/docs) · [Pitch video](docs/videos/Nuskha%20Saathi%20-%20Revised%20Pitch.mp4) · [Pitch deck (PDF)](docs/Nuskha_Saathi_CYE2026_Pitch_Deck.pdf)
 
-![Nuskha Saathi home screen on desktop](docs/ui-redesign/screenshots/home-en-desktop.png)
+![Nuskha Saathi home screen on desktop](docs/ui-redesign/screenshots/desktop.png)
 
 ## The Problem
 
@@ -35,7 +35,7 @@ Intended users: OPD desks, Lady Health Workers, pharmacy counters, and patients 
 
 | English | Urdu |
 | --- | --- |
-| ![English mobile](docs/ui-redesign/screenshots/home-en-mobile.png) | ![Urdu mobile](docs/ui-redesign/screenshots/home-ur-mobile.png) |
+| ![English mobile](docs/ui-redesign/screenshots/phone-eng.png) | ![Urdu mobile](docs/ui-redesign/screenshots/phone-Urdu.png) |
 
 - **Scan:** live camera or upload, photo downsized in the browser for slow networks.
 - **Result:** a review headline, verified/refused lines, available refusal crops, and interaction banners with FDA source text. Provider failures are shown separately from unreadable handwriting.
