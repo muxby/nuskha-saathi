@@ -1,4 +1,4 @@
-# Nuskha Saathi — نسخہ ساتھی
+# Nuskha Saathi · نسخہ ساتھی
 
 **Photograph the parchi. Review the medicines. Hear guidance in Urdu.**
 
@@ -50,24 +50,24 @@ The screenshots above show the homepage; see the linked pitch video for presenta
 
 ---
 
-## Team 5 LOGs — Contributors
+## Team 5 LOGs: Contributors & Engineering Ownership
 
 > [!IMPORTANT]
-> **Nuskha Saathi — نسخہ ساتھی** was designed, engineered, and tested end-to-end by all **5 members of Team 5 LOGs** for **CYE 2026** (Islamic Republic of Pakistan · Pak-China Friendship Center, Islamabad).
+> **Nuskha Saathi (نسخہ ساتھی)** was architected, coded, filmed, and presented for **CYE 2026** (Pak-China Friendship Center, Islamabad) by **Team 5 LOGs**. All 5 members contributed to full-stack engineering and jointly co-authored the pitch deck (PPT).
 
-| # | Team Member | Team | Project Scope |
+| # | Team Member | Role | Core Contributions |
 | :-: | --- | --- | --- |
-| **1** | **Muhammad Abubakar** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
-| **2** | **Ashar Ahmed** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
-| **3** | **Hussain Abbas** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
-| **4** | **Mubeen Khalid** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
-| **5** | **Mughees Kundi** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
+| **1** | **Mughees Kundi** | Lead Coding & AI | Main full-stack coding, AI & Urdu TTS pipeline, cloud deploy & team PPT |
+| **2** | **Mubeen Khalid** | Lead Coding & Video | Main backend & UI coding, clinical dose flows, pitch video & team PPT |
+| **3** | **Hussain Abbas** | Architecture & Coding | System architecture, safety-gate rules, API data modeling & team PPT |
+| **4** | **Muhammad Abubakar** | Coding & Video Prod. | Module coding, formulary & safety testing, video scripting & team PPT |
+| **5** | **Ashar Ahmed** | Coding, QA & Video | Module coding, automated E2E testing, pitch video editing & team PPT |
 
-**Shared Team Contributions Across the Stack:**
-- **Clinical & Safety Engine:** Curated 332-brand Pakistani formulary, 73 cached interaction pairs, openFDA integration, WHO AWaRe tiers, and deterministic fail-closed safety gates.
-- **Vision & Strip Verification:** Multi-provider prescription reader pipeline, handwritten cropping/refusal gates, and physical strip match checks.
-- **Bilingual Experience & Urdu Voice:** Responsive English/Urdu (RTL) Next.js PWA, caring 10-second Pakistani neural Urdu voice guidance, printable QR dose cards, offline demo mode, and on-site/WhatsApp reminders.
-- **Quality & Deployment:** Full backend/frontend test suites, 30-case safety benchmark, live Playwright WCAG 2.2 AA verification, pitch video, and production cloud deployment.
+**Shared Team Highlights for Judges:**
+- **Collaborative Engineering:** All 5 members contributed code, clinical validation, and the final hackathon pitch presentation (PPT).
+- **Main Codebase & Architecture:** **Mughees Kundi** and **Mubeen Khalid** led end-to-end backend/frontend implementation; **Hussain Abbas** led system architecture and deterministic safety-gate design.
+- **Pitch Video Production:** **Muhammad Abubakar**, **Mubeen Khalid**, and **Ashar Ahmed** directed, scripted, and edited the hackathon pitch video.
+- **Technical Stack Delivered:** 332-brand Pakistani formulary, 73 interaction pairs + openFDA checks, vision/strip safety gates, 10s caring neural Urdu TTS, live reminders, and bilingual PWA deployed on Vercel.
 
 ---
 
