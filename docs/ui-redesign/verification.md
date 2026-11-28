@@ -26,10 +26,9 @@ Full browser check names and test scope are in [browser-report.json](browser-rep
 
 Fresh browser contexts, the production build, loaded local fonts, and reduced motion were used for these captures:
 
-- [English desktop — 1440px](screenshots/home-en-desktop.png)
-- [English mobile — 390px](screenshots/home-en-mobile.png)
-- [Urdu desktop — 1440px](screenshots/home-ur-desktop.png)
-- [Urdu mobile — 390px](screenshots/home-ur-mobile.png)
+- [English desktop — 1440px](Desktop.png)
+- [English mobile — 390px](Phone%20eng.png)
+- [Urdu mobile — 390px](phone%20Urdu.png)
 
 The desktop English hero computes to 64px. The mobile English hero computes to approximately 29px. Mobile screenshots show the actual 390 × 1000 viewport, including its fixed navigation.
 

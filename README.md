@@ -6,7 +6,7 @@ Built for the CYE 2026 Hackathon (finale: 2 December 2026, Pak-China Friendship 
 
 [Hosted frontend](https://nuskha-saathi-rose.vercel.app) · [API docs](https://nuskha-saathi-api.onrender.com/docs) · [Pitch video](docs/videos/Nuskha%20Saathi%20-%20Revised%20Pitch.mp4) · [Pitch deck (PDF)](docs/Nuskha_Saathi_CYE2026_Pitch_Deck.pdf)
 
-![Nuskha Saathi home screen on desktop](docs/ui-redesign/screenshots/desktop.png)
+![Nuskha Saathi home screen on desktop](docs/ui-redesign/Desktop.png)
 
 ## The Problem
 
@@ -35,7 +35,7 @@ Intended users: OPD desks, Lady Health Workers, pharmacy counters, and patients 
 
 | English | Urdu |
 | --- | --- |
-| ![English mobile](docs/ui-redesign/screenshots/phone-eng.png) | ![Urdu mobile](docs/ui-redesign/screenshots/phone-Urdu.png) |
+| ![English mobile](docs/ui-redesign/Phone%20eng.png) | ![Urdu mobile](docs/ui-redesign/phone%20Urdu.png) |
 
 - **Scan:** live camera or upload, photo downsized in the browser for slow networks.
 - **Result:** a review headline, verified/refused lines, available refusal crops, and interaction banners with FDA source text. Provider failures are shown separately from unreadable handwriting.
@@ -47,6 +47,29 @@ Intended users: OPD desks, Lady Health Workers, pharmacy counters, and patients 
 - **Dev Proof panel** (opt-in in Settings): stage timings, estimated cost, fuzzy scores, raw openFDA excerpts, and the 30-case benchmark.
 
 The screenshots above show the homepage; see the linked pitch video for presentation context.
+
+---
+
+## Team 5 LOGs — Contributors
+
+> [!IMPORTANT]
+> **Nuskha Saathi — نسخہ ساتھی** was designed, engineered, and tested end-to-end by all **5 members of Team 5 LOGs** for **CYE 2026** (Islamic Republic of Pakistan · Pak-China Friendship Center, Islamabad).
+
+| # | Team Member | Team | Project Scope |
+| :-: | --- | --- | --- |
+| **1** | **Muhammad Abubakar** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
+| **2** | **Ashar Ahmed** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
+| **3** | **Hussain Abbas** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
+| **4** | **Mubeen Khalid** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
+| **5** | **Mughees Kundi** | **5 LOGs** | Core engineering, architecture, safety & product delivery |
+
+**Shared Team Contributions Across the Stack:**
+- **Clinical & Safety Engine:** Curated 332-brand Pakistani formulary, 73 cached interaction pairs, openFDA integration, WHO AWaRe tiers, and deterministic fail-closed safety gates.
+- **Vision & Strip Verification:** Multi-provider prescription reader pipeline, handwritten cropping/refusal gates, and physical strip match checks.
+- **Bilingual Experience & Urdu Voice:** Responsive English/Urdu (RTL) Next.js PWA, caring 10-second Pakistani neural Urdu voice guidance, printable QR dose cards, offline demo mode, and on-site/WhatsApp reminders.
+- **Quality & Deployment:** Full backend/frontend test suites, 30-case safety benchmark, live Playwright WCAG 2.2 AA verification, pitch video, and production cloud deployment.
+
+---
 
 ## How It Works
 
@@ -139,14 +162,11 @@ For browser checks, first run `npm run build` and `npm run start` in `nuskha-saa
 | [Backend](nuskha-saathi/backend) | FastAPI services, clinical reference data, and tests |
 | [Frontend](nuskha-saathi/frontend) | Next.js bilingual PWA |
 | [Documentation index](docs/README.md) | Deployment, private diagnostics, security, and phase notes |
-| [Master idea specification](docs/specifications/nuskha-saathi-dawa-guard-master-idea-spec.md) | Original proposal, preserved as historical specification |
 | [Pitch videos and credit](docs/videos) | Revised/scored pitch videos and music attribution |
 
-## Team and Acknowledgements
+## Acknowledgements
 
-**Team:** 5 LOGs
-
-Members: Muhammad Abubakar, Ashar Ahmed, Hussain Abbas, Mubeen Khalid, Mughees Kundi.
+Built by **Team 5 LOGs**: Muhammad Abubakar, Ashar Ahmed, Hussain Abbas, Mubeen Khalid, and Mughees Kundi.
 
 **Thanks to:** openFDA (drug label data), WHO AWaRe (antibiotic classification), DRAP, freeapi.pro (Urdu voice), Google Gemini, Noto fonts (OFL). Gulzar Urdu font (OFL) is used in the admin panel.
 
